@@ -43,12 +43,7 @@
         <!-- Visible locations -->
         <div class="visible-section">
           <h4>{{ t('map.visibleLocations') }} ({{ visibleLocations.length }})</h4>
-          <ul class="visible-list" v-if="visibleLocations.length">
-            <li v-for="(f, idx) in sortedVisibleLocations" :key="f.id ?? idx" @click="panTo(f)">
-              <span class="vis-dot" :style="{ background: f.properties.type?.color || '#9E9E9E' }"></span>
-              {{ f.properties.name }}
-            </li>
-          </ul>
+          <VisibleLocationList v-if="visibleLocations.length" :features="sortedVisibleLocations" @select="panTo" />
           <p v-else class="text-secondary">{{ t('map.noVisibleLocations') }}</p>
         </div>
       </div>
@@ -144,6 +139,7 @@ import { useTypesStore } from '@/stores/types';
 import { useSettingsStore } from '@/stores/settings';
 import FilterPanel from '@/components/map/FilterPanel.vue';
 import MapContainer from '@/components/map/MapContainer.vue';
+import VisibleLocationList from '@/components/map/VisibleLocationList.vue';
 import type { LocationFeature } from '@/types';
 
 const { t } = useI18n();
@@ -477,35 +473,6 @@ onMounted(async () => {
   font-size: 0.8rem;
   margin-bottom: 0.4rem;
   color: var(--color-text-secondary);
-  flex-shrink: 0;
-}
-
-.visible-list {
-  list-style: none;
-  padding: 0;
-  flex: 1;
-  overflow-y: auto;
-  min-height: 0;
-}
-
-.visible-list li {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.25rem 0.4rem;
-  font-size: 0.8rem;
-  cursor: pointer;
-  border-radius: 4px;
-}
-
-.visible-list li:hover {
-  background: var(--color-bg);
-}
-
-.vis-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
   flex-shrink: 0;
 }
 
