@@ -11,6 +11,8 @@ The application uses a **split-container architecture**:
 
 Both services run as separate Docker containers, orchestrated via Docker Compose.
 
+The app is **online-only**: the frontend's Pinia stores send every change straight to the REST API and take their state from the server's responses. There is no offline mode, local data cache or sync queue.
+
 ## Features
 
 - **Interactive Leaflet map** with colored markers per location type (squares for visited, circles for unvisited)
