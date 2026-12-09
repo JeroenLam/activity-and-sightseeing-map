@@ -21,7 +21,7 @@
     <template v-else>
       <!-- Search -->
       <div class="search-bar">
-        <input v-model="search" type="text" :placeholder="t('manage.searchPlaceholder')" />
+        <input v-model="searchInput" type="text" :placeholder="t('manage.searchPlaceholder')" />
         <span class="search-count">{{ t('manage.showing', { shown: sortedLocations.length, total: features.length }) }}</span>
       </div>
 
@@ -56,7 +56,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(f, idx) in sortedLocations" :key="f.id ?? idx" :class="{ 'row-failed': isGeocodeFailed(f) }">
+            <tr v-for="(f, idx) in renderedLocations" :key="f.id ?? idx" :class="{ 'row-failed': isGeocodeFailed(f) }">
               <td>
                 <input
                   type="checkbox"
@@ -87,6 +87,10 @@
                   {{ retrying === f.id ? '...' : t('manage.retry') }}
                 </button>
               </td>
+            </tr>
+            <!-- Stands in for the rows below that are not rendered yet (see useProgressiveRows). -->
+            <tr v-if="rowsSpacerHeight" ref="rowsSpacer" class="rows-spacer" aria-hidden="true" :style="{ height: `${rowsSpacerHeight}px` }">
+              <td colspan="8"></td>
             </tr>
           </tbody>
         </table>
@@ -191,17 +195,43 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, reactive } from 'vue';
+import { ref, computed, onMounted, onUnmounted, reactive, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useLocationsStore } from '@/stores/locations';
 import { useTypesStore } from '@/stores/types';
+import { useProgressiveRows } from '@/composables/useProgressiveRows';
 import type { LocationFeature } from '@/types';
 
 const { t } = useI18n();
 const locationsStore = useLocationsStore();
 const typesStore = useTypesStore();
 
+/** What is typed in the search box. */
+const searchInput = ref('');
+/**
+ * The query the table is filtered by: `searchInput`, applied once typing
+ * pauses. Filtering, sorting and re-rendering the table on every keystroke
+ * made typing lag with many locations.
+ */
 const search = ref('');
+const SEARCH_DEBOUNCE_MS = 150;
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+watch(searchInput, (value) => {
+  if (searchTimer !== null) clearTimeout(searchTimer);
+  // Clearing the box shows everything again right away.
+  if (!value) {
+    searchTimer = null;
+    search.value = '';
+    return;
+  }
+  searchTimer = setTimeout(() => {
+    searchTimer = null;
+    search.value = value;
+  }, SEARCH_DEBOUNCE_MS);
+});
+onUnmounted(() => {
+  if (searchTimer !== null) clearTimeout(searchTimer);
+});
 const sortKey = ref<string>('name');
 const sortAsc = ref(true);
 const currentYear = new Date().getFullYear();
@@ -257,41 +287,69 @@ const canApplyBulkEdit = computed(() =>
   || Boolean(bulkForm.year_to_add)
 );
 
+/** Separates fields in the search text; cannot be typed, so no match spans two fields. */
+const FIELD_SEPARATOR = '\u0000';
+
+/**
+ * Lower-cased searchable text per location, built once per locations
+ * change instead of lower-casing every field of every location on every
+ * search. A query matches a location exactly when it matched one of these
+ * fields before: name, city, country, type name or a visited year.
+ */
+const searchText = computed(() => {
+  const texts = new Map<LocationFeature, string>();
+  for (const f of features.value) {
+    const p = f.properties;
+    texts.set(f, [p.name, p.city, p.country, p.type?.name || '', ...(p.years_visited ?? []).map(String)]
+      .join(FIELD_SEPARATOR)
+      .toLowerCase());
+  }
+  return texts;
+});
+
 const filteredLocations = computed(() => {
   const q = search.value.toLowerCase();
   if (!q) return features.value;
-  return features.value.filter((f) => {
-    const p = f.properties;
-    return (
-      p.name.toLowerCase().includes(q) ||
-      p.city.toLowerCase().includes(q) ||
-      p.country.toLowerCase().includes(q) ||
-      (p.type?.name || '').toLowerCase().includes(q) ||
-      p.years_visited?.some((y) => String(y).includes(q))
-    );
-  });
+  const texts = searchText.value;
+  return features.value.filter((f) => texts.get(f)!.includes(q));
 });
+
+/** Same ordering as `String#localeCompare` without arguments, but created once. */
+const collator = new Intl.Collator();
+
+/** Sort key of the 'years' column: earliest visit, unknown year first, unvisited last. */
+function yearsSortKey(f: LocationFeature): number {
+  const p = f.properties;
+  return (p.years_visited ?? []).length ? Math.min(...p.years_visited) : p.visited_unknown_year ? 0 : Infinity;
+}
 
 const sortedLocations = computed(() => {
   const dir = sortAsc.value ? 1 : -1;
-  return [...filteredLocations.value].sort((a, b) => {
-    let cmp = 0;
-    const ap = a.properties, bp = b.properties;
-    switch (sortKey.value) {
-      case 'name': cmp = ap.name.localeCompare(bp.name); break;
-      case 'type': cmp = (ap.type?.name || '').localeCompare(bp.type?.name || ''); break;
-      case 'city': cmp = ap.city.localeCompare(bp.city); break;
-      case 'country': cmp = ap.country.localeCompare(bp.country); break;
-      case 'years': {
-        const aY = (ap.years_visited ?? []).length ? Math.min(...ap.years_visited) : ap.visited_unknown_year ? 0 : Infinity;
-        const bY = (bp.years_visited ?? []).length ? Math.min(...bp.years_visited) : bp.visited_unknown_year ? 0 : Infinity;
-        cmp = aY - bY; break;
-      }
-      case 'rating': cmp = (ap.rating ?? 0) - (bp.rating ?? 0); break;
+  const list = [...filteredLocations.value];
+  switch (sortKey.value) {
+    case 'name': return list.sort((a, b) => collator.compare(a.properties.name, b.properties.name) * dir);
+    case 'type': return list.sort((a, b) => collator.compare(a.properties.type?.name || '', b.properties.type?.name || '') * dir);
+    case 'city': return list.sort((a, b) => collator.compare(a.properties.city, b.properties.city) * dir);
+    case 'country': return list.sort((a, b) => collator.compare(a.properties.country, b.properties.country) * dir);
+    case 'years': {
+      // Compute each key once instead of twice per comparison.
+      const keys = new Map(list.map((f) => [f, yearsSortKey(f)]));
+      return list.sort((a, b) => (keys.get(a)! - keys.get(b)!) * dir);
     }
-    return cmp * dir;
-  });
+    case 'rating': return list.sort((a, b) => ((a.properties.rating ?? 0) - (b.properties.rating ?? 0)) * dir);
+    default: return list;
+  }
 });
+
+/**
+ * The rows actually rendered: from the top down to just below the
+ * viewport; the rest render as the user scrolls (see useProgressiveRows).
+ */
+const {
+  spacer: rowsSpacer,
+  renderedItems: renderedLocations,
+  spacerHeight: rowsSpacerHeight,
+} = useProgressiveRows(sortedLocations, { resetOn: [search, sortKey, sortAsc] });
 
 function setSort(key: string) {
   if (sortKey.value === key) { sortAsc.value = !sortAsc.value; }
@@ -513,6 +571,9 @@ onMounted(async () => {
 .table-wrap { overflow-x: auto; }
 
 .row-failed { background: #fef3c7 !important; }
+
+.rows-spacer td { padding: 0; border: none; }
+.rows-spacer:hover td { background: none; }
 
 .type-badge {
   padding: 0.15rem 0.5rem;
