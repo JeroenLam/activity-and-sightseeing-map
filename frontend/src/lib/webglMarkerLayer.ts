@@ -94,6 +94,27 @@ export function layerPointsToCanvasPixels(
 }
 
 /**
+ * The canvas resolution (device pixels per CSS pixel) to draw a
+ * `cssWidth` x `cssHeight` view at: the device pixel ratio, unless that
+ * would make the canvas larger than the GPU allows (`maxWidth` x
+ * `maxHeight`), in which case the largest scale that fits. The layer's
+ * canvas covers the view plus padding on all sides (twice the view in each
+ * direction by default), so on large high-DPI screens it can exceed those
+ * limits. The browser then silently allocates a smaller buffer, which
+ * offset and shrank the markers.
+ */
+export function fitCanvasScale(
+    cssWidth: number,
+    cssHeight: number,
+    dpr: number,
+    maxWidth: number,
+    maxHeight: number,
+): number {
+    if (cssWidth <= 0 || cssHeight <= 0) return dpr;
+    return Math.min(dpr, maxWidth / cssWidth, maxHeight / cssHeight);
+}
+
+/**
  * Per-instance vertex data: `[centerX, centerY, u0, v0]` per marker, where
  * `(u0, v0)` is the top-left texture coordinate of the marker's atlas cell.
  */
@@ -174,6 +195,10 @@ export class WebGLMarkerLayer extends L.Renderer {
     private hoverThrottled = false;
     private hoverTimer: ReturnType<typeof setTimeout> | null = null;
     private contextLost = false;
+    /** Canvas pixels per CSS pixel; the device pixel ratio unless it had to be reduced. */
+    private scale = 1;
+    /** The device pixel ratio {@link scale} was chosen for. */
+    private fittedDpr = 0;
 
     /**
      * Create a layer, or return `null` if WebGL is unavailable here, in
@@ -293,18 +318,43 @@ export class WebGLMarkerLayer extends L.Renderer {
 
         const bounds = self._bounds;
         const size = bounds.getSize();
-        const dpr = window.devicePixelRatio || 1;
-        const width = Math.round(size.x * dpr);
-        const height = Math.round(size.y * dpr);
         L.DomUtil.setPosition(this.canvas, bounds.min!);
-        // Assigning width/height reallocates the drawing buffer, so only on change.
-        if (this.canvas.width !== width) this.canvas.width = width;
-        if (this.canvas.height !== height) this.canvas.height = height;
+        this.resizeCanvas(size.x, size.y);
         this.canvas.style.width = `${size.x}px`;
         this.canvas.style.height = `${size.y}px`;
 
         this.redraw();
         this.fire('update');
+    }
+
+    /**
+     * Size the canvas for a `cssWidth` x `cssHeight` area and set
+     * {@link scale}: the device pixel ratio if the GPU and browser allow a
+     * canvas that large, otherwise the largest resolution they do allow.
+     * Browsers can cap the drawing buffer below the GPU limits (e.g. on its
+     * total pixel count), so the allocated buffer is checked as well.
+     */
+    private resizeCanvas(cssWidth: number, cssHeight: number): void {
+        const dpr = window.devicePixelRatio || 1;
+        const [maxWidth, maxHeight] = this.gl.maxCanvasSize;
+        let scale = fitCanvasScale(cssWidth, cssHeight, dpr, maxWidth, maxHeight);
+        this.setCanvasSize(cssWidth, cssHeight, scale);
+        const [bufferWidth, bufferHeight] = this.gl.drawingBufferSize();
+        if (bufferWidth < this.canvas.width || bufferHeight < this.canvas.height) {
+            scale = fitCanvasScale(cssWidth, cssHeight, scale, bufferWidth, bufferHeight);
+            this.setCanvasSize(cssWidth, cssHeight, scale);
+        }
+        this.scale = scale;
+        this.fittedDpr = dpr;
+    }
+
+    private setCanvasSize(cssWidth: number, cssHeight: number, scale: number): void {
+        // Floor, so a reduced scale never rounds up past the limit.
+        const width = Math.max(1, Math.floor(cssWidth * scale + 1e-6));
+        const height = Math.max(1, Math.floor(cssHeight * scale + 1e-6));
+        // Assigning width/height reallocates the drawing buffer, so only on change.
+        if (this.canvas.width !== width) this.canvas.width = width;
+        if (this.canvas.height !== height) this.canvas.height = height;
     }
 
     /** L.Renderer reprojects its paths here; projection happens in `redraw`. */
@@ -332,9 +382,18 @@ export class WebGLMarkerLayer extends L.Renderer {
             this.redrawRequest = null;
         }
 
+        // The device pixel ratio changed (window moved to another screen,
+        // browser zoom) since the canvas was sized: size it again first.
+        if ((window.devicePixelRatio || 1) !== this.fittedDpr) {
+            const size = bounds.getSize();
+            this.resizeCanvas(size.x, size.y);
+        }
+
         const markers = [...this.markers];
         const count = markers.length;
-        const dpr = window.devicePixelRatio || 1;
+        // Device pixels of the canvas per CSS pixel; also the atlas resolution,
+        // so atlas texels map 1:1 onto canvas pixels.
+        const dpr = this.scale;
         this.ensureCapacity(count);
 
         // Project to layer points (stable while panning) for hit testing.

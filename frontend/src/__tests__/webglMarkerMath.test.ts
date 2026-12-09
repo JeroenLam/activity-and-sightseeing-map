@@ -7,7 +7,7 @@ import {
     markerAppearanceKey,
 } from '@/lib/markerAtlas';
 import { buildHitGrid, hitTestGrid } from '@/lib/markerHitGrid';
-import { buildInstanceData, layerPointsToCanvasPixels } from '@/lib/webglMarkerLayer';
+import { buildInstanceData, fitCanvasScale, layerPointsToCanvasPixels } from '@/lib/webglMarkerLayer';
 import type { LocationMarkerStyle } from '@/lib/canvasLocationMarker';
 
 /**
@@ -83,6 +83,23 @@ describe('layerPointsToCanvasPixels', () => {
         const result = layerPointsToCanvasPixels(new Float64Array([1, 2]), 1, 0, 0, 1, out);
         expect(result).toBe(out);
         expect([...out]).toEqual([1, 2, 0, 0, 0, 0]);
+    });
+});
+
+describe('fitCanvasScale', () => {
+    it('uses the device pixel ratio when the canvas fits', () => {
+        expect(fitCanvasScale(2000, 1200, 2, 8192, 8192)).toBe(2);
+        expect(fitCanvasScale(2000, 1200, 1.25, 8192, 8192)).toBe(1.25);
+    });
+
+    it('reduces the scale so neither side exceeds the limit', () => {
+        // 5120x2880 CSS px (a 2560x1440 view plus padding) at 2x is 10240 px wide.
+        expect(fitCanvasScale(5120, 2880, 2, 8192, 8192)).toBe(1.6);
+        expect(fitCanvasScale(1000, 4000, 2, 8192, 2000)).toBe(0.5);
+    });
+
+    it('keeps the pixel ratio for an empty view', () => {
+        expect(fitCanvasScale(0, 0, 2, 100, 100)).toBe(2);
     });
 });
 

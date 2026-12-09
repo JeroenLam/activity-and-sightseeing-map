@@ -19,15 +19,27 @@ import type { MarkerDrawParams, MarkerGLRenderer } from '@/lib/webglMarkerProgra
 const draws: MarkerDrawParams[] = [];
 const atlases: HTMLCanvasElement[] = [];
 let contextLost = false;
+/** Largest canvas the stub "GPU" accepts, and the cap on the allocated buffer. */
+let maxCanvasSize: [number, number] = [16384, 16384];
+let bufferCap: [number, number] = [Infinity, Infinity];
+let glCanvas: HTMLCanvasElement | null = null;
 const stub: MarkerGLRenderer & { restore: ReturnType<typeof vi.fn> } = {
     maxTextureSize: 4096,
+    get maxCanvasSize() { return maxCanvasSize; },
+    // Like a browser that caps the drawing buffer below the canvas size.
+    drawingBufferSize: () => [Math.min(glCanvas!.width, bufferCap[0]), Math.min(glCanvas!.height, bufferCap[1])],
     setAtlas: (canvas) => { atlases.push(canvas); },
     draw: (params) => { draws.push({ ...params, instances: params.instances.slice(0, params.count * 4) }); },
     isContextLost: () => contextLost,
     restore: vi.fn(() => true),
     dispose: () => {},
 };
-vi.mock('@/lib/webglMarkerProgram', () => ({ createMarkerGLRenderer: () => stub }));
+vi.mock('@/lib/webglMarkerProgram', () => ({
+    createMarkerGLRenderer: (canvas: HTMLCanvasElement) => {
+        glCanvas = canvas;
+        return stub;
+    },
+}));
 vi.mock('@mdi/js', () => ({ mdiBank: 'M-bank' }));
 vi.mock('@/lib/api', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
 
@@ -100,6 +112,8 @@ describe('MapContainer with WebGL markers', () => {
         draws.length = 0;
         atlases.length = 0;
         contextLost = false;
+        maxCanvasSize = [16384, 16384];
+        bufferCap = [Infinity, Infinity];
         stub.restore.mockClear();
         vi.spyOn(L, 'map').mockImplementation((...args: Parameters<typeof L.map>) => {
             map = originalMap(...args);
@@ -226,5 +240,58 @@ describe('MapContainer with WebGL markers', () => {
         expect(atlases).toHaveLength(1); // atlas re-rasterized and uploaded
         expect(lastDraw().count).toBe(2);
         wrapper.unmount();
+    });
+
+    describe('canvas resolution on large screens', () => {
+        // A 1000x600 map; with the default padding (0.5) the canvas covers
+        // 2000x1200 CSS pixels. happy-dom's devicePixelRatio is 1.
+        beforeEach(() => {
+            // A new Point per call: Leaflet modifies returned sizes in place.
+            vi.spyOn(L.Map.prototype, 'getSize').mockImplementation(() => L.point(1000, 600));
+        });
+
+        /** Canvas pixel position of the first drawn marker. */
+        const firstCenter = () => [...lastDraw().instances.slice(0, 2)];
+
+        it('draws at the device pixel ratio when the canvas fits', async () => {
+            const wrapper = mountMap([feature('a', {}, 5.3, 52.1)]); // the map center
+            await frame();
+            expect([canvas().width, canvas().height]).toEqual([2000, 1200]);
+            expect([lastDraw().width, lastDraw().height]).toEqual([2000, 1200]);
+            expect(firstCenter()).toEqual([1000, 600]);
+            wrapper.unmount();
+        });
+
+        it('lowers the resolution to stay within the GPU limits', async () => {
+            maxCanvasSize = [1500, 1500];
+            const wrapper = mountMap([feature('a', {}, 5.3, 52.1)]);
+            await frame();
+            // scale 0.75: 2000x1200 CSS px -> 1500x900 canvas px.
+            expect([canvas().width, canvas().height]).toEqual([1500, 900]);
+            expect(canvas().style.width).toBe('2000px');
+            expect([lastDraw().width, lastDraw().height]).toEqual([1500, 900]);
+            // Marker positions use the same scale, so they stay on the map center.
+            expect(firstCenter()).toEqual([750, 450]);
+            wrapper.unmount();
+        });
+
+        it('fits the canvas to a drawing buffer the browser capped below the request', async () => {
+            // Regression: the browser allocated a smaller buffer than the canvas
+            // size, and markers were drawn shifted and shrunk, away from where
+            // clicks are hit-tested.
+            bufferCap = [1000, 1000];
+            const wrapper = mountMap([feature('a', {}, 5.3, 52.1)]);
+            await frame();
+            expect([canvas().width, canvas().height]).toEqual([1000, 600]);
+            expect(stub.drawingBufferSize()).toEqual([1000, 600]);
+            expect([lastDraw().width, lastDraw().height]).toEqual([1000, 600]);
+            expect(firstCenter()).toEqual([500, 300]);
+
+            // Clicking where the marker is drawn still opens its popup.
+            mouseAt('click', [52.1, 5.3]);
+            await nextTick();
+            expect(document.querySelector('.leaflet-popup-content')?.textContent).toContain('Place a');
+            wrapper.unmount();
+        });
     });
 });
