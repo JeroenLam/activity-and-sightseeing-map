@@ -650,17 +650,16 @@ const comparisonChartOptions = computed(() => ({
   height: 360px;
 }
 
-@media (max-width: 768px) {
-  .page-container { padding: 1rem; }
-  .stats-layout { grid-template-columns: 1fr; }
-  .badge-panel { position: static; }
-  .achievement-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stats-cards { grid-template-columns: repeat(2, 1fr); }
-  .chart-grid { grid-template-columns: 1fr; }
-  .chart-container { height: 250px; padding: 0.75rem; }
-  .chart-container-tall { height: 280px; }
-  .chart-container-comparison { height: 300px; }
-  .badge-detail-header { grid-template-columns: 1fr; }
-  .badge-detail-icon { margin: 0 auto; }
-}
+/* Mobile interface (see stores/uiMode.ts): <html data-ui="mobile">. */
+[data-ui="mobile"] .page-container { padding: 1rem; }
+[data-ui="mobile"] .stats-layout { grid-template-columns: 1fr; }
+[data-ui="mobile"] .badge-panel { position: static; }
+[data-ui="mobile"] .achievement-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-ui="mobile"] .stats-cards { grid-template-columns: repeat(2, 1fr); }
+[data-ui="mobile"] .chart-grid { grid-template-columns: 1fr; }
+[data-ui="mobile"] .chart-container { height: 250px; padding: 0.75rem; }
+[data-ui="mobile"] .chart-container-tall { height: 280px; }
+[data-ui="mobile"] .chart-container-comparison { height: 300px; }
+[data-ui="mobile"] .badge-detail-header { grid-template-columns: 1fr; }
+[data-ui="mobile"] .badge-detail-icon { margin: 0 auto; }
 </style>

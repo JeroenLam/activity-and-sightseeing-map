@@ -334,9 +334,18 @@ async function onSubmit() {
   .pin-map { height: 250px; }
 }
 
-@media (max-width: 768px) {
-  .form-grid { grid-template-columns: 1fr; }
-}
+/* Mobile interface (see stores/uiMode.ts): <html data-ui="mobile">. */
+[data-ui="mobile"] .form-grid { grid-template-columns: 1fr; }
+/* Single column (map first) even on wide phones in landscape. */
+[data-ui="mobile"] .form-layout { grid-template-columns: 1fr; gap: 1rem; }
+[data-ui="mobile"] .form-map-column { position: static; order: -1; }
+[data-ui="mobile"] .pin-map { height: 250px; }
+/* Touch-sized rating stars and year chips. */
+[data-ui="mobile"] .star-btn { min-width: 44px; min-height: 44px; font-size: 1.6rem; }
+[data-ui="mobile"] .clear-rating,
+[data-ui="mobile"] .year-chip button { min-width: 44px; min-height: 44px; }
+[data-ui="mobile"] .year-chip { padding: 0 0 0 0.6rem; font-size: 0.85rem; border-radius: 22px; }
+[data-ui="mobile"] .search-results li { min-height: 44px; display: flex; align-items: center; }
 
 .search-results {
   list-style: none;

@@ -187,4 +187,21 @@ input[type="range"] {
   width: 100%;
   cursor: pointer;
 }
+
+/* Mobile interface: touch-sized toggles and inputs. */
+[data-ui="mobile"] .view-mode-toggle button {
+  min-height: 44px;
+  font-size: 0.85rem;
+}
+
+[data-ui="mobile"] .year-range input {
+  flex: 1;
+  width: auto;
+  font-size: 16px;
+}
+
+[data-ui="mobile"] .toggle-advanced {
+  min-height: 44px;
+  font-size: 0.9rem;
+}
 </style>

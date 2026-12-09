@@ -33,8 +33,8 @@
         </div>
       </div>
 
-      <!-- Table -->
-      <div class="table-wrap">
+      <!-- Table (desktop interface) -->
+      <div v-if="!isMobile" class="table-wrap">
         <table>
           <thead>
             <tr>
@@ -91,6 +91,76 @@
           </tbody>
         </table>
       </div>
+
+      <!-- Cards (mobile interface): same data and actions as the table rows. -->
+      <template v-else>
+        <div class="mobile-list-controls">
+          <label class="mobile-select-all">
+            <input
+              type="checkbox"
+              :checked="allVisibleSelected"
+              :disabled="!visibleSelectableIds.length"
+              @change="toggleSelectAllVisible"
+            />
+            {{ t('manage.selectAll') }}
+          </label>
+          <select v-model="sortKey" :aria-label="t('manage.sortBy')">
+            <option v-for="option in SORT_OPTIONS" :key="option.key" :value="option.key">
+              {{ t('manage.sortBy') }}: {{ t(option.labelKey) }}
+            </option>
+          </select>
+          <button
+            type="button"
+            class="btn sort-direction"
+            :title="sortAsc ? t('manage.sortAscending') : t('manage.sortDescending')"
+            :aria-label="sortAsc ? t('manage.sortAscending') : t('manage.sortDescending')"
+            @click="sortAsc = !sortAsc"
+          >
+            {{ sortAsc ? '▲' : '▼' }}
+          </button>
+        </div>
+        <ul class="location-cards">
+          <li
+            v-for="(f, idx) in sortedLocations"
+            :key="f.id ?? idx"
+            class="location-card"
+            :class="{ 'row-failed': isGeocodeFailed(f) }"
+          >
+            <label class="card-check">
+              <input
+                type="checkbox"
+                :checked="isSelected(f.id)"
+                :disabled="!f.id"
+                :aria-label="f.properties.name"
+                @change="toggleSelected(f.id)"
+              />
+            </label>
+            <div class="card-body">
+              <div class="card-title">
+                <strong>{{ f.properties.name }}</strong>
+                <span v-if="f.properties.type" class="type-badge" :style="{ background: f.properties.type.color + '22', color: f.properties.type.color }">
+                  {{ f.properties.type.name }}
+                </span>
+              </div>
+              <div class="card-meta">
+                <span v-if="f.properties.city || f.properties.country">
+                  {{ [f.properties.city, f.properties.country].filter(Boolean).join(', ') }}
+                </span>
+                <span v-if="f.properties.visited_unknown_year">📅 ?</span>
+                <span v-else-if="(f.properties.years_visited ?? []).length">📅 {{ f.properties.years_visited.join(', ') }}</span>
+                <span v-if="f.properties.rating" class="card-rating">{{ '★'.repeat(f.properties.rating) }}</span>
+              </div>
+              <div class="card-actions">
+                <button class="btn btn-small" @click="openEdit(f)">{{ t('manage.edit') }}</button>
+                <button class="btn btn-small btn-danger" @click="confirmDelete(f)">{{ t('manage.delete') }}</button>
+                <button v-if="isGeocodeFailed(f)" class="btn btn-small" @click="retryGeocode(f)" :disabled="retrying === f.id">
+                  {{ retrying === f.id ? '...' : t('manage.retry') }}
+                </button>
+              </div>
+            </div>
+          </li>
+        </ul>
+      </template>
     </template>
 
     <!-- Edit dialog -->
@@ -195,9 +265,21 @@ import { ref, computed, onMounted, reactive } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useLocationsStore } from '@/stores/locations';
 import { useTypesStore } from '@/stores/types';
+import { useUiMode } from '@/composables/useUiMode';
 import type { LocationFeature } from '@/types';
 
 const { t } = useI18n();
+const { isMobile } = useUiMode();
+
+/** Sort choices offered by the mobile card list (the table sorts via its headers). */
+const SORT_OPTIONS = [
+  { key: 'name', labelKey: 'location.name' },
+  { key: 'type', labelKey: 'location.type' },
+  { key: 'city', labelKey: 'location.city' },
+  { key: 'country', labelKey: 'location.country' },
+  { key: 'years', labelKey: 'location.visitedYears' },
+  { key: 'rating', labelKey: 'location.rating' },
+] as const;
 const locationsStore = useLocationsStore();
 const typesStore = useTypesStore();
 
@@ -550,10 +632,78 @@ onMounted(async () => {
 .checkbox-label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; margin-top: 0.25rem; }
 .checkbox-label input { width: auto; }
 
-@media (max-width: 768px) {
-  .page-container { padding: 1rem; }
-  .page-header { flex-direction: column; align-items: flex-start; gap: 0.5rem; }
-  .bulk-toolbar { flex-direction: column; align-items: flex-start; }
-  .form-grid { grid-template-columns: 1fr; }
+/* Mobile interface (see stores/uiMode.ts): <html data-ui="mobile">. */
+[data-ui="mobile"] .page-container { padding: 1rem; }
+[data-ui="mobile"] .page-header { flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+[data-ui="mobile"] .bulk-toolbar { flex-direction: column; align-items: flex-start; }
+[data-ui="mobile"] .form-grid { grid-template-columns: 1fr; }
+[data-ui="mobile"] .header-actions,
+[data-ui="mobile"] .header-actions .btn { width: 100%; }
+[data-ui="mobile"] .search-bar { flex-direction: column; align-items: stretch; gap: 0.35rem; }
+[data-ui="mobile"] .search-bar input { max-width: none; }
+[data-ui="mobile"] .bulk-toolbar { align-items: stretch; }
+[data-ui="mobile"] .bulk-toolbar-actions .btn { flex: 1; }
+[data-ui="mobile"] .geocode-banner { flex-wrap: wrap; }
+/* Edit dialog: touch-sized rating stars and year chips. */
+[data-ui="mobile"] .star-btn { min-width: 44px; min-height: 44px; font-size: 1.6rem; }
+[data-ui="mobile"] .clear-rating,
+[data-ui="mobile"] .year-chip button { min-width: 44px; min-height: 44px; }
+[data-ui="mobile"] .year-chip { padding: 0 0 0 0.6rem; font-size: 0.85rem; border-radius: 22px; }
+[data-ui="mobile"] .year-input { width: 96px; }
+[data-ui="mobile"] .checkbox-label { min-height: 44px; font-size: 0.9rem; }
+
+/* Mobile card list */
+.mobile-list-controls {
+  display: grid;
+  grid-template-columns: auto 1fr 44px;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
 }
+.mobile-select-all {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.mobile-select-all input,
+.card-check input { width: 22px; height: 22px; min-height: 0; }
+.sort-direction { padding: 0; }
+.location-cards {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.location-card {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem 0.75rem 0.25rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+.card-check {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding-top: 0.6rem;
+}
+.card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; padding-top: 0.45rem; }
+.card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; font-size: 0.95rem; }
+.card-title strong { overflow-wrap: anywhere; }
+.card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+.card-rating { color: #f5a623; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.35rem; }
+.card-actions .btn { flex: 0 1 auto; min-width: 96px; }
 </style>

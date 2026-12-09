@@ -15,8 +15,9 @@
         "login": "Login",
         "darkMode": "Dark mode",
         "lightMode": "Light mode",
-        "switchToMobile": "Switch to mobile interface",
-        "switchToDesktop": "Switch to desktop interface"
+        "menu": "Menu",
+        "closeMenu": "Close menu",
+        "mainNavigation": "Main navigation"
     },
     "auth": {
         "login": "Login",
@@ -53,7 +54,9 @@
         "openLink": "Open website",
         "noLocations": "No locations yet. Add locations or import a CSV file.",
         "visibleLocations": "Visible locations",
-        "noVisibleLocations": "No locations in view"
+        "noVisibleLocations": "No locations in view",
+        "expandPanel": "Show filters and list",
+        "collapsePanel": "Hide filters and list"
     },
     "location": {
         "add": "Add Location",
@@ -181,7 +184,11 @@
         "bulkRating": "Set rating",
         "bulkAddYear": "Add visited year",
         "bulkApply": "Apply changes",
-        "noChange": "No change"
+        "noChange": "No change",
+        "selectAll": "Select all",
+        "sortBy": "Sort by",
+        "sortAscending": "Ascending",
+        "sortDescending": "Descending"
     },
     "language": {
         "nl": "Nederlands",
@@ -201,6 +208,11 @@
         "defaultMapHint": "Pan and zoom the map to your preferred default view, then save.",
         "mapTileSet": "Map style",
         "mapTileAuto": "Auto (follow theme)",
+        "interface": "Interface",
+        "interfaceAuto": "Automatic",
+        "interfaceMobile": "Mobile",
+        "interfaceDesktop": "Desktop",
+        "interfaceHint": "Automatic picks a layout for this device (currently: {mode}). This choice is stored on this device only.",
         "lat": "Lat",
         "lng": "Lng",
         "zoom": "Zoom",

@@ -216,15 +216,14 @@ tr:hover td {
 
 .actions-cell button, .actions-cell .icon-picker { display: inline-flex; vertical-align: middle; }
 
-@media (max-width: 768px) {
-  .hide-mobile { display: none; }
-  .page-container { padding: 1rem; }
-  .add-type-form {
-    flex-wrap: wrap;
-  }
-  .add-type-form input[type="text"] {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
+/* Mobile interface (see stores/uiMode.ts): <html data-ui="mobile">. */
+[data-ui="mobile"] .hide-mobile { display: none; }
+[data-ui="mobile"] .page-container { padding: 1rem; }
+[data-ui="mobile"] .add-type-form {
+  flex-wrap: wrap;
+}
+[data-ui="mobile"] .add-type-form input[type="text"] {
+  flex: 1 1 100%;
+  min-width: 0;
 }
 </style>

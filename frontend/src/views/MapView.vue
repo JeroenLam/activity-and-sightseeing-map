@@ -1,50 +1,74 @@
 <template>
   <div class="map-page">
-    <!-- Sidebar -->
-    <aside class="sidebar">
+    <!-- Sidebar (desktop) / bottom sheet over the full-screen map (mobile) -->
+    <aside class="sidebar" :class="{ 'sheet-open': sheetOpen }">
       <div class="sidebar-content">
-        <div class="sidebar-header">
+        <button
+          v-if="isMobile"
+          type="button"
+          class="sheet-handle"
+          :aria-expanded="sheetOpen"
+          aria-controls="map-sheet-body"
+          :aria-label="sheetOpen ? t('map.collapsePanel') : t('map.expandPanel')"
+          @click="sheetOpen = !sheetOpen"
+        >
+          <span class="sheet-grip" aria-hidden="true"></span>
+          <span class="sheet-handle-row">
+            <span class="sidebar-title">{{ t('map.filters') }}</span>
+            <span class="sheet-summary">{{ t('map.visibleLocations') }}: {{ visibleLocations.length }}</span>
+            <span class="sheet-chevron" aria-hidden="true">{{ sheetOpen ? '▾' : '▴' }}</span>
+          </span>
+        </button>
+        <div v-else class="sidebar-header">
           <span class="sidebar-title">{{ t('map.filters') }}</span>
         </div>
 
-        <!-- Progress -->
-        <div class="progress-section">
-          <div class="progress-bar">
-            <div class="progress-fill" :style="{ width: visitedPct + '%' }"></div>
+        <!-- `display: contents` on desktop, the sheet's scrollable body on mobile -->
+        <div id="map-sheet-body" v-show="!isMobile || sheetOpen" class="sheet-body">
+          <!-- Progress -->
+          <div class="progress-section">
+            <div class="progress-bar">
+              <div class="progress-fill" :style="{ width: visitedPct + '%' }"></div>
+            </div>
+            <span class="progress-text">{{ t('progress.visited', { pct: visitedPct }) }}</span>
           </div>
-          <span class="progress-text">{{ t('progress.visited', { pct: visitedPct }) }}</span>
-        </div>
 
-        <!-- Filter panel -->
-        <FilterPanel
-          v-model:yearFrom="yearFrom"
-          v-model:yearTo="yearTo"
-          v-model:viewMode="viewMode"
-          v-model:markerSize="markerSize"
-          v-model:visitedOpacity="visitedOpacity"
-          v-model:unvisitedOpacity="unvisitedOpacity"
-        />
+          <!-- Filter panel -->
+          <FilterPanel
+            v-model:yearFrom="yearFrom"
+            v-model:yearTo="yearTo"
+            v-model:viewMode="viewMode"
+            v-model:markerSize="markerSize"
+            v-model:visitedOpacity="visitedOpacity"
+            v-model:unvisitedOpacity="unvisitedOpacity"
+          />
 
-        <!-- Legend (type filter integrated) -->
-        <div class="legend">
-          <div
-            v-for="lt in sortedTypes"
-            :key="lt.id"
-            class="legend-item"
-            :class="{ disabled: disabledTypes.has(lt.id) }"
-            @click="toggleType(lt.id)"
-          >
-            <span class="legend-dot" :style="{ background: lt.color, opacity: disabledTypes.has(lt.id) ? 0.3 : 1 }"></span>
-            <span class="legend-label">{{ lt.name }}</span>
-            <span class="legend-count">{{ typeCount(lt.id) }}</span>
+          <!-- Legend (type filter integrated) -->
+          <div class="legend">
+            <div
+              v-for="lt in sortedTypes"
+              :key="lt.id"
+              class="legend-item"
+              :class="{ disabled: disabledTypes.has(lt.id) }"
+              @click="toggleType(lt.id)"
+            >
+              <span class="legend-dot" :style="{ background: lt.color, opacity: disabledTypes.has(lt.id) ? 0.3 : 1 }"></span>
+              <span class="legend-label">{{ lt.name }}</span>
+              <span class="legend-count">{{ typeCount(lt.id) }}</span>
+            </div>
           </div>
-        </div>
 
-        <!-- Visible locations -->
-        <div class="visible-section">
-          <h4>{{ t('map.visibleLocations') }} ({{ visibleLocations.length }})</h4>
-          <VisibleLocationList v-if="visibleLocations.length" :features="sortedVisibleLocations" @select="panTo" />
-          <p v-else class="text-secondary">{{ t('map.noVisibleLocations') }}</p>
+          <!-- Visible locations -->
+          <div class="visible-section">
+            <h4>{{ t('map.visibleLocations') }} ({{ visibleLocations.length }})</h4>
+            <VisibleLocationList
+              v-if="visibleLocations.length"
+              :features="sortedVisibleLocations"
+              :row-height="isMobile ? MOBILE_ROW_HEIGHT : undefined"
+              @select="panTo"
+            />
+            <p v-else class="text-secondary">{{ t('map.noVisibleLocations') }}</p>
+          </div>
         </div>
       </div>
     </aside>
@@ -140,9 +164,16 @@ import { useSettingsStore } from '@/stores/settings';
 import FilterPanel from '@/components/map/FilterPanel.vue';
 import MapContainer from '@/components/map/MapContainer.vue';
 import VisibleLocationList from '@/components/map/VisibleLocationList.vue';
+import { useUiMode } from '@/composables/useUiMode';
 import type { LocationFeature } from '@/types';
 
 const { t } = useI18n();
+const { isMobile } = useUiMode();
+
+/** Mobile interface: whether the filters/visible-locations bottom sheet is expanded. */
+const sheetOpen = ref(false);
+/** Touch-sized row height for the visible-locations list in the mobile sheet. */
+const MOBILE_ROW_HEIGHT = 44;
 const locationsStore = useLocationsStore();
 const typesStore = useTypesStore();
 const settingsStore = useSettingsStore();
@@ -260,6 +291,8 @@ function onBoundsChange(visible: LocationFeature[]) {
 }
 
 function panTo(f: LocationFeature) {
+  // On mobile the sheet covers much of the map: fold it so the location is visible.
+  if (isMobile.value) sheetOpen.value = false;
   mapRef.value?.panTo(f);
 }
 
@@ -382,6 +415,11 @@ onMounted(async () => {
 .sidebar-title {
   font-weight: 600;
   font-size: 0.95rem;
+}
+
+/* Desktop: transparent wrapper, its children lay out in .sidebar-content. */
+.sheet-body {
+  display: contents;
 }
 
 .sidebar-content {
@@ -568,12 +606,150 @@ onMounted(async () => {
   width: auto;
 }
 
-@media (max-width: 768px) {
-  .sidebar-content {
-    padding: 0.75rem;
-  }
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
+/* Mobile interface (see stores/uiMode.ts): <html data-ui="mobile">. */
+[data-ui="mobile"] .form-grid {
+  grid-template-columns: 1fr;
 }
+
+/* Full-screen map: fill whatever #app leaves between the header (and any
+   banners) and the bottom tab bar; #app is a viewport-tall flex column. */
+[data-ui="mobile"] .map-page {
+  --sheet-peek: 64px;
+  position: relative;
+  display: block;
+  flex: 1 1 auto;
+  height: auto;
+  /* Small enough for phones in landscape (~340px tall viewport). */
+  min-height: 180px;
+}
+
+/* The sheet handle already says "Filters". */
+[data-ui="mobile"] .sheet-body :deep(.filter-panel > h4) {
+  display: none;
+}
+
+[data-ui="mobile"] .map-area {
+  position: absolute;
+  inset: 0;
+  /* Contain Leaflet's z-indexes so the sheet and dialogs stack above the map. */
+  isolation: isolate;
+}
+
+/* Keep the attribution / bottom controls above the folded sheet. */
+[data-ui="mobile"] .map-area :deep(.leaflet-bottom) {
+  bottom: var(--sheet-peek);
+}
+
+/* Sidebar becomes a bottom sheet: folded to its handle, expandable to 75%. */
+[data-ui="mobile"] .sidebar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  width: auto;
+  min-width: 0;
+  max-height: 75%;
+  border-right: none;
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.18);
+}
+
+[data-ui="mobile"] .sidebar-content {
+  padding: 0;
+  gap: 0;
+  height: auto;
+  min-height: 0;
+}
+
+[data-ui="mobile"] .sheet-handle {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  width: 100%;
+  min-height: var(--sheet-peek);
+  padding: 0.5rem 1rem 0.75rem;
+  border: none;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[data-ui="mobile"] .sheet-grip {
+  align-self: center;
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-border);
+}
+
+[data-ui="mobile"] .sheet-handle-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+[data-ui="mobile"] .sheet-summary {
+  flex: 1;
+  text-align: right;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+
+[data-ui="mobile"] .sheet-chevron {
+  font-size: 1.1rem;
+  color: var(--color-text-secondary);
+}
+
+[data-ui="mobile"] .sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 1rem 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+[data-ui="mobile"] .progress-section {
+  padding-top: 0.75rem;
+}
+
+/* Legend as wrapping, touch-sized chips. */
+[data-ui="mobile"] .legend {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+[data-ui="mobile"] .legend-item {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  font-size: 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: 22px;
+}
+
+[data-ui="mobile"] .legend-label {
+  flex: none;
+}
+
+/* The windowed list needs a definite height to scroll within. */
+[data-ui="mobile"] .visible-section {
+  flex: none;
+  height: min(360px, 45dvh);
+}
+
+/* Edit dialog: touch-sized rating stars and year chips. */
+[data-ui="mobile"] .star-btn { min-width: 44px; min-height: 44px; font-size: 1.6rem; }
+[data-ui="mobile"] .clear-rating,
+[data-ui="mobile"] .year-chip button { min-width: 44px; min-height: 44px; }
+[data-ui="mobile"] .year-chip { padding: 0 0 0 0.6rem; font-size: 0.85rem; border-radius: 22px; }
+[data-ui="mobile"] .year-input { width: 96px; }
+[data-ui="mobile"] .checkbox-label { min-height: 44px; font-size: 0.9rem; }
 </style>

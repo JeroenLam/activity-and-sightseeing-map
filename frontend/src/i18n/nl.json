@@ -15,8 +15,9 @@
         "login": "Inloggen",
         "darkMode": "Donkere modus",
         "lightMode": "Lichte modus",
-        "switchToMobile": "Schakel naar mobiele interface",
-        "switchToDesktop": "Schakel naar desktopinterface"
+        "menu": "Menu",
+        "closeMenu": "Menu sluiten",
+        "mainNavigation": "Hoofdnavigatie"
     },
     "auth": {
         "login": "Inloggen",
@@ -53,7 +54,9 @@
         "openLink": "Website openen",
         "noLocations": "Nog geen locaties. Voeg locaties toe of importeer een CSV-bestand.",
         "visibleLocations": "Zichtbare locaties",
-        "noVisibleLocations": "Geen locaties in beeld"
+        "noVisibleLocations": "Geen locaties in beeld",
+        "expandPanel": "Filters en lijst tonen",
+        "collapsePanel": "Filters en lijst verbergen"
     },
     "location": {
         "add": "Locatie toevoegen",
@@ -181,7 +184,11 @@
         "bulkRating": "Beoordeling instellen",
         "bulkAddYear": "Bezoekjaar toevoegen",
         "bulkApply": "Wijzigingen toepassen",
-        "noChange": "Geen wijziging"
+        "noChange": "Geen wijziging",
+        "selectAll": "Alles selecteren",
+        "sortBy": "Sorteren op",
+        "sortAscending": "Oplopend",
+        "sortDescending": "Aflopend"
     },
     "language": {
         "nl": "Nederlands",
@@ -201,6 +208,11 @@
         "defaultMapHint": "Verschuif en zoom de kaart naar je gewenste standaardweergave en sla op.",
         "mapTileSet": "Kaartstijl",
         "mapTileAuto": "Automatisch (volg thema)",
+        "interface": "Interface",
+        "interfaceAuto": "Automatisch",
+        "interfaceMobile": "Mobiel",
+        "interfaceDesktop": "Desktop",
+        "interfaceHint": "Automatisch kiest een indeling voor dit apparaat (nu: {mode}). Deze keuze wordt alleen op dit apparaat bewaard.",
         "lat": "Lat",
         "lng": "Lng",
         "zoom": "Zoom",

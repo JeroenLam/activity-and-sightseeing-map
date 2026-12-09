@@ -4,6 +4,7 @@ import App from './App.vue';
 import router from './router';
 import { i18n } from './i18n';
 import { cleanupLegacyOfflineMode } from './lib/legacyOfflineCleanup';
+import { useUiModeStore } from './stores/uiMode';
 import './assets/main.css';
 
 // Some mobile browsers can emit click targets that are Nodes without Element.closest.
@@ -18,6 +19,8 @@ if (!(Node.prototype as any).closest) {
 const app = createApp(App);
 
 app.use(createPinia());
+// Decide mobile vs desktop interface (sets <html data-ui>) before the first render.
+useUiModeStore();
 app.use(router);
 app.use(i18n);
 
