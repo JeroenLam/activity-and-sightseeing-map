@@ -44,11 +44,14 @@
       <div class="setting-row map-style-row">
         <label>{{ t('profile.mapTileSet') }}</label>
         <select v-model="mapTileSet" :disabled="savingTileSet" @change="saveMapTileSet">
-          <option v-for="option in MAP_TILE_OPTIONS" :key="option.id" :value="option.id">
-            {{ option.id === 'auto' ? t('profile.mapTileAuto') : option.label }}
-          </option>
+          <optgroup v-for="{ group, options } in mapTileGroups" :key="group" :label="t(`profile.mapTileGroups.${group}`)">
+            <option v-for="option in options" :key="option.id" :value="option.id">
+              {{ option.labelKey ? t(option.labelKey) : option.label }}
+            </option>
+          </optgroup>
         </select>
       </div>
+      <p class="hint">{{ t('profile.mapTileHint') }}</p>
       <div class="map-picker" ref="mapPickerEl"></div>
       <div class="map-coords">
         <span>{{ t('profile.lat') }}: {{ mapLat.toFixed(4) }}</span>
@@ -159,9 +162,10 @@ import { useSettingsStore } from '@/stores/settings';
 import { useLocationsStore } from '@/stores/locations';
 import { useTypesStore } from '@/stores/types';
 import { useThemeStore } from '@/stores/theme';
-import { MAP_TILE_OPTIONS, getMapTileDefinition } from '@/lib/mapTiles';
+import { MAP_TILE_GROUPS, MAP_TILE_OPTIONS, createMapTileLayer, getMapTileDefinition } from '@/lib/mapTiles';
 import { UI_MODE_PREFERENCES, type UiModePreference } from '@/lib/deviceDetection';
 import { useUiMode } from '@/composables/useUiMode';
+import type { MapTileSet } from '@/types';
 import L from 'leaflet';
 // Needed when the profile page is opened directly (otherwise only MapContainer loads it).
 import 'leaflet/dist/leaflet.css';
@@ -197,9 +201,15 @@ const mapZoom = ref(7);
 const savingMap = ref(false);
 const mapSaved = ref(false);
 const savingTileSet = ref(false);
-const mapTileSet = ref<'auto' | 'openstreetmap' | 'carto-light' | 'carto-dark' | 'esri-world-imagery' | 'opentopomap'>('auto');
+const mapTileSet = ref<MapTileSet>('auto');
+
+/** Style picker options, grouped (simple, detailed, ...) in a fixed order. */
+const mapTileGroups = MAP_TILE_GROUPS.map((group) => ({
+  group,
+  options: MAP_TILE_OPTIONS.filter((option) => option.group === group),
+}));
 let pickerMap: L.Map | null = null;
-let pickerTileLayer: L.TileLayer | null = null;
+let pickerTileLayer: L.LayerGroup | null = null;
 
 // Share settings
 const shareSettings = reactive({
@@ -254,7 +264,7 @@ function syncPickerTileLayer() {
     pickerMap.removeLayer(pickerTileLayer);
   }
   const tileDefinition = getMapTileDefinition(mapTileSet.value, themeStore.dark);
-  pickerTileLayer = L.tileLayer(tileDefinition.url, tileDefinition.options).addTo(pickerMap);
+  pickerTileLayer = createMapTileLayer(tileDefinition).addTo(pickerMap);
 }
 
 async function saveMapPosition() {

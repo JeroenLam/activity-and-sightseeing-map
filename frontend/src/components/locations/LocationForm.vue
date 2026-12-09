@@ -128,19 +128,15 @@ import { computed, ref, reactive, onMounted, onUnmounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useTypesStore } from '@/stores/types';
 import { useLocationsStore } from '@/stores/locations';
-import { useSettingsStore } from '@/stores/settings';
-import { useThemeStore } from '@/stores/theme';
 import { useGeocoding } from '@/composables/useGeocoding';
 import { findNearbyLocations } from '@/utils/locationProximity';
-import { getMapTileDefinition } from '@/lib/mapTiles';
+import { useMapTileLayer } from '@/composables/useMapTileLayer';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
 const { t } = useI18n();
 const typesStore = useTypesStore();
 const locationsStore = useLocationsStore();
-const settingsStore = useSettingsStore();
-const themeStore = useThemeStore();
 const geocoding = useGeocoding();
 
 const searchQuery = ref('');
@@ -153,9 +149,9 @@ const locationError = ref('');
 const pinMapEl = ref<HTMLDivElement>();
 let pinMap: L.Map | null = null;
 let pinMarker: L.Marker | null = null;
-let tileLayer: L.TileLayer | null = null;
 const DUPLICATE_THRESHOLD_METERS = 200;
-const tileDefinition = computed(() => getMapTileDefinition(settingsStore.settings.map_tile_set, themeStore.dark));
+/** The background map style (see useMapTileLayer). */
+const tileLayer = useMapTileLayer(() => pinMap);
 
 const form = reactive({
   name: '',
@@ -181,13 +177,6 @@ const nearbyDuplicates = computed(() => {
   });
 });
 
-function syncTileLayer() {
-  if (!pinMap) return;
-  if (tileLayer) {
-    pinMap.removeLayer(tileLayer);
-  }
-  tileLayer = L.tileLayer(tileDefinition.value.url, tileDefinition.value.options).addTo(pinMap);
-}
 
 onMounted(() => {
   if (!locationsStore.collection.features.length) {
@@ -195,7 +184,7 @@ onMounted(() => {
   }
   if (!pinMapEl.value) return;
   pinMap = L.map(pinMapEl.value).setView([52.1, 5.3], 7);
-  syncTileLayer();
+  tileLayer.attach();
   pinMap.on('click', async (e: L.LeafletMouseEvent) => {
     form.latitude = e.latlng.lat;
     form.longitude = e.latlng.lng;
@@ -208,12 +197,8 @@ onMounted(() => {
   });
 });
 
-onUnmounted(() => { pinMap?.remove(); pinMap = null; });
+onUnmounted(() => { pinMap?.remove(); pinMap = null; tileLayer.detach(); });
 
-watch(
-  () => tileDefinition.value.id,
-  () => syncTileLayer(),
-);
 
 function updatePinMarker(lat: number, lng: number) {
   if (!pinMap) return;
