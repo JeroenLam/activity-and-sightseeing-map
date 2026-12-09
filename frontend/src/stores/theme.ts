@@ -11,7 +11,6 @@ export const useThemeStore = defineStore('theme', () => {
     function apply() {
         document.documentElement.classList.toggle('dark', dark.value);
         localStorage.setItem('theme', dark.value ? 'dark' : 'light');
-        document.documentElement.classList.remove('layout-mobile', 'layout-desktop');
     }
 
     apply();
