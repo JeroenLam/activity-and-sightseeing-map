@@ -11,6 +11,8 @@
     --color-success: #22c55e;
     --color-warning: #f59e0b;
     --header-height: 56px;
+    /* Height of the mobile bottom tab bar; 0 on the desktop interface. */
+    --bottom-nav-height: 0px;
 }
 
 .dark {
@@ -291,33 +293,94 @@ tr:hover td {
 }
 
 /* Responsive helpers */
-@media (max-width: 768px) {
-    .hide-mobile {
-        display: none !important;
-    }
+/* Mobile interface (see stores/uiMode.ts): <html data-ui="mobile">. */
+[data-ui="mobile"] .hide-mobile {
+    display: none !important;
+}
+[data-ui="mobile"] .dialog {
+    max-width: calc(100vw - 2rem) !important;
+    padding: 1.25rem;
+}
+[data-ui="mobile"] .form-grid {
+    grid-template-columns: 1fr !important;
+}
+[data-ui="mobile"] table {
+    font-size: 0.8rem;
+}
+[data-ui="mobile"] th,
+[data-ui="mobile"] td {
+    padding: 0.4rem 0.5rem;
+}
+[data-ui="mobile"] .btn {
+    padding: 0.5rem 0.75rem;
+    font-size: 0.85rem;
+}
 
-    .dialog {
-        max-width: calc(100vw - 2rem) !important;
-        padding: 1.25rem;
-    }
+/* Touch targets: icon buttons and Leaflet's zoom buttons at least 44x44px. */
+[data-ui="mobile"] .btn-icon {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
 
-    .form-grid {
-        grid-template-columns: 1fr !important;
-    }
+[data-ui="mobile"] .leaflet-touch .leaflet-bar a {
+    width: 44px;
+    height: 44px;
+    line-height: 44px;
+    font-size: 22px;
+}
 
-    table {
-        font-size: 0.8rem;
-    }
+/* Buttons inside map popups (rendered by MapContainer). */
+[data-ui="mobile"] .popup-btn {
+    min-height: 44px;
+    padding: 0 0.75rem;
+}
 
-    th,
-    td {
-        padding: 0.4rem 0.5rem;
-    }
+[data-ui="mobile"] input[type="checkbox"],
+[data-ui="mobile"] input[type="radio"] {
+    width: 22px;
+    height: 22px;
+    min-height: 0;
+    flex-shrink: 0;
+}
 
-    .btn {
-        padding: 0.5rem 0.75rem;
-        font-size: 0.8rem;
-    }
+/* Dialogs become full-width bottom sheets. */
+[data-ui="mobile"] .overlay {
+    /* Above the sticky header (1100) and the bottom tab bar (900). */
+    z-index: 1200;
+    padding: 0;
+    align-items: flex-end;
+}
+
+[data-ui="mobile"] .dialog {
+    max-width: 100% !important;
+    max-height: calc(100dvh - env(safe-area-inset-top) - 1rem);
+    border-radius: 16px 16px 0 0;
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+}
+
+[data-ui="mobile"] .dialog-actions .btn {
+    flex: 1;
+}
+
+/* Pages centre themselves with `margin: 0 auto` inside the flex-column #app,
+   which shrink-wraps them; on mobile they should always span the width. */
+[data-ui="mobile"] .page-container {
+    width: 100%;
+}
+
+/* Leave room for the fixed bottom tab bar (components/layout/MobileTabBar.vue). */
+:root[data-ui="mobile"] {
+    --bottom-nav-height: 60px;
+}
+
+[data-ui="mobile"] #app {
+    /* Exactly viewport-tall (dynamic viewport, inside the body's safe-area
+       padding) so full-screen pages like the map can flex into the rest. */
+    min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding-bottom: var(--bottom-nav-height);
 }
 
 @media (max-width: 480px) {

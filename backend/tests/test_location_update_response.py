@@ -6,8 +6,8 @@ reloaded the location from the SQLAlchemy identity map, which kept the
 relationship collections loaded *before* the update, so the response (which
 the frontend writes straight into its store) still held the old values.
 
-These tests make sure a single update returns, persists and records the
-new state, and that nullable fields such as ``rating`` can be cleared.
+These tests make sure a single update returns and persists the new
+state, and that nullable fields such as ``rating`` can be cleared.
 """
 
 import pytest
@@ -124,27 +124,6 @@ async def test_changed_type_is_returned_after_single_update(authenticated_client
 
 
 @pytest.mark.asyncio
-async def test_sync_event_payload_contains_new_visit_years(authenticated_client):
-    """The change feed used by offline sync must carry the updated state too."""
-    client, _ = authenticated_client
-    location_id = await _create_location(client, years_visited=[2020])
-
-    data = await _update_location(client, location_id, years_visited=[2020, 2024])
-
-    response = await client.get("/api/sync/changes", params={"cursor": 0})
-    assert response.status_code == 200
-    events = [
-        event
-        for event in response.json()
-        if event["entity_id"] == location_id and event["operation"] == "update"
-    ]
-    assert events, "expected an update event for the location"
-    latest = events[-1]
-    assert latest["entity_version"] == data["properties"]["sync_version"]
-    assert latest["payload"]["properties"]["years_visited"] == [2020, 2024]
-
-
-@pytest.mark.asyncio
 async def test_explicit_null_clears_rating(authenticated_client):
     client, _ = authenticated_client
     location_id = await _create_location(client, rating=3)
@@ -184,3 +163,28 @@ async def test_omitted_nullable_fields_are_left_unchanged(authenticated_client):
     assert props["link"] == "https://example.com"
     assert props["comments"] == "Keep me"
     assert props["years_visited"] == [2026]
+
+
+@pytest.mark.asyncio
+async def test_popup_add_current_year_marks_location_visited_after_one_click(
+    authenticated_client,
+):
+    """The map popup's "📅 <year>" button on an unvisited location.
+
+    It sends a minimal payload (no geometry, only ``years_visited``). The
+    response must already contain the new year, otherwise the marker keeps
+    showing "Not visited" and the button has to be pressed a second time.
+    """
+    client, _ = authenticated_client
+    location_id = await _create_location(client, rating=4)
+
+    response = await client.put(
+        f"/api/locations/{location_id}",
+        json={"type": "Feature", "properties": {"years_visited": [2026]}},
+    )
+
+    assert response.status_code == 200
+    props = response.json()["properties"]
+    assert props["years_visited"] == [2026]
+    assert props["rating"] == 4
+    assert response.json()["geometry"]["coordinates"] == POINT["coordinates"]

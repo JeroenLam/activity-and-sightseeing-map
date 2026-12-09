@@ -1,9 +1,6 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
-import api, { isOfflineErrorLike } from '@/lib/api';
-import { loadCachedLocations, saveCachedLocations } from '@/lib/offlineStorage';
-import { applyLocationUpdate } from '@/lib/locationUpdate';
-import { useOfflineSyncStore } from '@/stores/offlineSync';
+import { ref, shallowRef } from 'vue';
+import api from '@/lib/api';
 import type {
     BulkLocationUpdateProperties,
     LocationFeature,
@@ -14,23 +11,45 @@ import type {
     ImportResult,
 } from '@/types';
 
+/**
+ * Store for the signed-in user's locations.
+ *
+ * The app assumes it is always online: every mutation is sent straight to the
+ * API and the in-memory collection is only updated from the server's
+ * response. Nothing is cached in browser storage and nothing is queued, so a
+ * failed request rejects and leaves the collection unchanged.
+ */
 export const useLocationsStore = defineStore('locations', () => {
-    const collection = ref<LocationFeatureCollection>(
-        loadCachedLocations() ?? { type: 'FeatureCollection', features: [] },
-    );
+    /**
+     * The user's locations.
+     *
+     * A `shallowRef` on purpose: with a deep `ref`, Vue wraps every feature
+     * and every nested property in a reactive Proxy, so each read in the map's
+     * filters, marker rendering and lists went through a tracking `get` trap
+     * (the single largest cost when toggling a map filter with thousands of
+     * locations). Features are treated as immutable instead: every change
+     * below assigns a new collection object with a new `features` array,
+     * which is what triggers dependents. Never mutate the array or a feature
+     * in place; use {@link replaceFeatures}.
+     */
+    const collection = shallowRef<LocationFeatureCollection>({ type: 'FeatureCollection', features: [] });
     const loading = ref(false);
 
-    function persistCollection() {
-        saveCachedLocations(collection.value);
-    }
-
+    /** Replace the whole in-memory collection (e.g. with a server response). */
     function setCollection(nextCollection: LocationFeatureCollection) {
         collection.value = nextCollection;
-        persistCollection();
     }
 
-    function makeId() {
-        return crypto.randomUUID ? crypto.randomUUID() : `tmp-${Math.random().toString(36).slice(2)}`;
+    /** Publish a new features array, triggering dependents. */
+    function replaceFeatures(features: LocationFeature[]) {
+        setCollection({ ...collection.value, features });
+    }
+
+    /** Replace the feature at `idx` with `feature`, immutably. */
+    function replaceFeatureAt(idx: number, feature: LocationFeature) {
+        const features = collection.value.features.slice();
+        features[idx] = feature;
+        replaceFeatures(features);
     }
 
     async function fetchLocations(params?: {
@@ -42,97 +61,29 @@ export const useLocationsStore = defineStore('locations', () => {
         loading.value = true;
         try {
             const { data } = await api.get<LocationFeatureCollection>('/api/locations', { params });
-            collection.value = data;
-            persistCollection();
-        } catch (error) {
-            if (!isOfflineErrorLike(error)) {
-                throw error;
-            }
+            setCollection(data);
         } finally {
             loading.value = false;
         }
     }
 
+    /** Create a location on the server and append the saved feature. */
     async function createLocation(feature: LocationCreateFeature): Promise<LocationFeature> {
-        const offlineSync = useOfflineSyncStore();
-        try {
-            const { data } = await api.post<LocationFeature>('/api/locations', feature);
-            collection.value.features.push(data);
-            persistCollection();
-            return data;
-        } catch (error) {
-            if (!isOfflineErrorLike(error)) {
-                throw error;
-            }
-
-            const localFeature: LocationFeature = {
-                type: 'Feature',
-                id: makeId(),
-                geometry: feature.geometry,
-                properties: {
-                    name: feature.properties.name,
-                    type: null,
-                    city: feature.properties.city ?? '',
-                    country: feature.properties.country ?? '',
-                    address: feature.properties.address ?? null,
-                    link: feature.properties.link ?? null,
-                    years_visited: feature.properties.years_visited ?? [],
-                    visited_unknown_year: feature.properties.visited_unknown_year ?? false,
-                    rating: feature.properties.rating ?? null,
-                    comments: feature.properties.comments ?? null,
-                    tags: feature.properties.tags ?? [],
-                    sync_version: 1,
-                    created_at: new Date().toISOString(),
-                    updated_at: new Date().toISOString(),
-                },
-            };
-            collection.value.features.push(localFeature);
-            persistCollection();
-
-            offlineSync.enqueue({
-                entity_type: 'location',
-                operation: 'create',
-                entity_id: localFeature.id,
-                payload: feature as unknown as Record<string, unknown>,
-            });
-            return localFeature;
-        }
+        const { data } = await api.post<LocationFeature>('/api/locations', feature);
+        replaceFeatures([...collection.value.features, data]);
+        return data;
     }
 
+    /**
+     * Update a location on the server. The response is the source of truth
+     * for the saved state (it includes the refreshed visit years and type),
+     * so it replaces the cached feature as-is.
+     */
     async function updateLocation(id: string, feature: LocationUpdateFeature): Promise<LocationFeature> {
-        const offlineSync = useOfflineSyncStore();
+        const { data } = await api.put<LocationFeature>(`/api/locations/${id}`, feature);
         const idx = collection.value.features.findIndex((f) => f.id === id);
-        try {
-            const { data } = await api.put<LocationFeature>(`/api/locations/${id}`, feature);
-            // The server response is the source of truth for the saved state
-            // (it includes the refreshed visit years, type and sync_version).
-            if (idx !== -1) collection.value.features[idx] = data;
-            persistCollection();
-            return data;
-        } catch (error) {
-            if (!isOfflineErrorLike(error)) {
-                throw error;
-            }
-            if (idx === -1) {
-                throw error;
-            }
-
-            const current = collection.value.features[idx];
-            // Offline: apply the edit locally so the map updates immediately;
-            // the queued mutation is replayed against the server later.
-            const optimistic = applyLocationUpdate(current, feature);
-            collection.value.features[idx] = optimistic;
-            persistCollection();
-
-            offlineSync.enqueue({
-                entity_type: 'location',
-                operation: 'update',
-                entity_id: id,
-                base_sync_version: current.properties.sync_version ?? null,
-                payload: feature as unknown as Record<string, unknown>,
-            });
-            return optimistic;
-        }
+        if (idx !== -1) replaceFeatureAt(idx, data);
+        return data;
     }
 
     async function bulkUpdateLocations(ids: string[], properties: BulkLocationUpdateProperties): Promise<LocationFeature[]> {
@@ -141,38 +92,25 @@ export const useLocationsStore = defineStore('locations', () => {
             properties,
         });
         const updatedById = new Map(data.map((feature) => [feature.id, feature]));
-        collection.value.features = collection.value.features.map((feature) => {
-            if (!feature.id) return feature;
-            return updatedById.get(feature.id) ?? feature;
-        });
+        replaceFeatures(
+            collection.value.features.map((feature) => {
+                if (!feature.id) return feature;
+                return updatedById.get(feature.id) ?? feature;
+            }),
+        );
         return data;
     }
 
+    /** Delete a location on the server, then drop it from the collection. */
     async function deleteLocation(id: string) {
-        const offlineSync = useOfflineSyncStore();
-        const current = collection.value.features.find((f) => f.id === id);
-        try {
-            await api.delete(`/api/locations/${id}`);
-        } catch (error) {
-            if (!isOfflineErrorLike(error)) {
-                throw error;
-            }
-            offlineSync.enqueue({
-                entity_type: 'location',
-                operation: 'delete',
-                entity_id: id,
-                base_sync_version: current?.properties.sync_version ?? null,
-                payload: {},
-            });
-        }
-        collection.value.features = collection.value.features.filter((f) => f.id !== id);
-        persistCollection();
+        await api.delete(`/api/locations/${id}`);
+        replaceFeatures(collection.value.features.filter((f) => f.id !== id));
     }
 
     async function geocodeLocation(id: string): Promise<LocationFeature> {
         const { data } = await api.post<LocationFeature>(`/api/locations/${id}/geocode`);
         const idx = collection.value.features.findIndex((f) => f.id === id);
-        if (idx !== -1) collection.value.features[idx] = data;
+        if (idx !== -1) replaceFeatureAt(idx, data);
         return data;
     }
 
@@ -201,8 +139,7 @@ export const useLocationsStore = defineStore('locations', () => {
         for (const id of ids) {
             await api.delete(`/api/locations/${id}`);
         }
-        collection.value.features = [];
-        persistCollection();
+        replaceFeatures([]);
     }
 
     return {

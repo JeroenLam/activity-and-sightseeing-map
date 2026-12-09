@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from app.config import settings
 from app.database import engine, ensure_schema_compatibility
@@ -13,7 +14,7 @@ from app.routers import (
     public,
 )
 from app.routers import settings as settings_router
-from app.routers import statistics, sync, types
+from app.routers import statistics, types
 
 
 @asynccontextmanager
@@ -41,6 +42,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Compress responses. The GeoJSON location list (also used by export) is the
+# largest payload and compresses roughly 10x, which matters most on mobile
+# connections. Small responses are left uncompressed
+# because the overhead outweighs the gain.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
 # Register routers
 app.include_router(auth.router)
 app.include_router(locations.router)
@@ -49,7 +56,6 @@ app.include_router(settings_router.router)
 app.include_router(geocoding.router)
 app.include_router(public.router)
 app.include_router(statistics.router)
-app.include_router(sync.router)
 
 
 @app.get("/api/health")

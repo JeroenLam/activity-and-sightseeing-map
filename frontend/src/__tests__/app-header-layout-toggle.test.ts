@@ -25,7 +25,6 @@ describe('AppHeader layout mode toggle', () => {
                 { path: '/locations', name: 'manage-locations', component: { template: '<div />' } },
                 { path: '/types', name: 'manage-types', component: { template: '<div />' } },
                 { path: '/stats', name: 'statistics', component: { template: '<div />' } },
-                { path: '/sync', name: 'sync', component: { template: '<div />' } },
                 { path: '/import', name: 'import', component: { template: '<div />' } },
                 { path: '/profile', name: 'profile', component: { template: '<div />' } },
                 { path: '/auth', name: 'auth', component: { template: '<div />' } },
@@ -60,7 +59,9 @@ describe('AppHeader layout mode toggle', () => {
         });
 
         const navLinks = wrapper.findAll('nav.nav-main .nav-link');
-        expect(navLinks.length).toBeGreaterThanOrEqual(7);
+        expect(navLinks.length).toBe(6);
+        // The offline sync page was removed (#26): no navigation entry for it.
+        expect(navLinks.map((link) => link.attributes('href'))).not.toContain('/sync');
     });
 
     it('toggles dark mode class from header control', async () => {

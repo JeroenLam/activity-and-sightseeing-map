@@ -1,12 +1,11 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import api, { isOfflineErrorLike } from '@/lib/api';
-import { loadCachedSettings, saveCachedSettings } from '@/lib/offlineStorage';
-import { useOfflineSyncStore } from '@/stores/offlineSync';
+import api from '@/lib/api';
 import type { UserSettings } from '@/types';
 
-export const useSettingsStore = defineStore('settings', () => {
-    const settings = ref<UserSettings>(loadCachedSettings() ?? {
+/** Defaults shown until the user's settings have been loaded from the API. */
+function defaultSettings(): UserSettings {
+    return {
         preferred_language: 'nl',
         default_map_lat: null,
         default_map_lng: null,
@@ -16,57 +15,35 @@ export const useSettingsStore = defineStore('settings', () => {
         location_filter: 'show-all',
         show_ratings: true,
         show_comments: true,
-    });
+    };
+}
+
+/**
+ * Store for the signed-in user's settings.
+ *
+ * Settings are read from and written straight to the API; the local copy is
+ * only replaced by the server's response, so a failed save rejects and leaves
+ * the current settings unchanged.
+ */
+export const useSettingsStore = defineStore('settings', () => {
+    const settings = ref<UserSettings>(defaultSettings());
     const loading = ref(false);
 
-    function persistSettings() {
-        saveCachedSettings(settings.value);
-    }
-
-    function setSettings(nextSettings: UserSettings) {
-        settings.value = nextSettings;
-        persistSettings();
-    }
-
+    /** Load the user's settings from the server. */
     async function fetchSettings() {
         loading.value = true;
         try {
             const { data } = await api.get<UserSettings>('/api/settings');
             settings.value = data;
-            persistSettings();
-        } catch (error) {
-            if (!isOfflineErrorLike(error)) {
-                throw error;
-            }
         } finally {
             loading.value = false;
         }
     }
 
+    /** Save a (partial) settings update and keep the server's full response. */
     async function updateSettings(payload: Partial<UserSettings>) {
-        const offlineSync = useOfflineSyncStore();
-        try {
-            const { data } = await api.put<UserSettings>('/api/settings', payload);
-            settings.value = data;
-            persistSettings();
-            return;
-        } catch (error) {
-            if (!isOfflineErrorLike(error)) {
-                throw error;
-            }
-            settings.value = {
-                ...settings.value,
-                ...payload,
-            };
-            persistSettings();
-            offlineSync.enqueue({
-                entity_type: 'settings',
-                operation: 'update',
-                entity_id: 'settings',
-                base_sync_version: settings.value.sync_version ?? null,
-                payload: settings.value as unknown as Record<string, unknown>,
-            });
-        }
+        const { data } = await api.put<UserSettings>('/api/settings', payload);
+        settings.value = data;
     }
 
     return {
@@ -74,6 +51,5 @@ export const useSettingsStore = defineStore('settings', () => {
         loading,
         fetchSettings,
         updateSettings,
-        setSettings,
     };
 });

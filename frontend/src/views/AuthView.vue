@@ -36,8 +36,7 @@ onMounted(() => auth.fetchOAuthConfig());
   max-width: 400px;
 }
 
-@media (max-width: 768px) {
-  .auth-page { align-items: flex-start; padding-top: 2rem; }
-  .auth-card { padding: 1.5rem; }
-}
+/* Mobile interface (see stores/uiMode.ts): <html data-ui="mobile">. */
+[data-ui="mobile"] .auth-page { align-items: flex-start; padding-top: 2rem; }
+[data-ui="mobile"] .auth-card { padding: 1.5rem; }
 </style>

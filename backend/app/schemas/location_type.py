@@ -11,7 +11,6 @@ class LocationTypeUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=255)
     color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
     icon: str | None = None
-    base_sync_version: int | None = None
 
 
 class LocationTypeResponse(BaseModel):

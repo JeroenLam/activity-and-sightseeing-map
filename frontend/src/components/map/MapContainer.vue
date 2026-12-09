@@ -6,12 +6,15 @@
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import * as mdiIcons from '@mdi/js';
 import type { LocationFeature } from '@/types';
+import { getIconPath, iconPathsVersion } from '@/composables/useIconPath';
 import { useI18n } from 'vue-i18n';
 import { useThemeStore } from '@/stores/theme';
 import { useSettingsStore } from '@/stores/settings';
 import { getMapTileDefinition } from '@/lib/mapTiles';
+import { LocationCanvasMarker, type LocationMarkerStyle } from '@/lib/canvasLocationMarker';
+import { markerAppearanceKey } from '@/lib/markerAtlas';
+import { WebGLLocationMarker, WebGLMarkerLayer } from '@/lib/webglMarkerLayer';
 
 const { t } = useI18n();
 const themeStore = useThemeStore();
@@ -39,7 +42,6 @@ const emit = defineEmits<{
 
 const mapEl = ref<HTMLDivElement>();
 let map: L.Map | null = null;
-let markersLayer: L.LayerGroup | null = null;
 let tileLayer: L.TileLayer | null = null;
 let resizeObserver: ResizeObserver | null = null;
 const tileDefinition = computed(() => getMapTileDefinition(settingsStore.settings.map_tile_set, themeStore.dark));
@@ -53,30 +55,16 @@ function isVisited(f: LocationFeature): boolean {
   return (f.properties.years_visited ?? []).length > 0 || f.properties.visited_unknown_year;
 }
 
-function getIconPath(icon: string | undefined): string {
-  if (!icon) return '';
-  const camel = 'mdi' + icon.split('-').map((s: string) => s.charAt(0).toUpperCase() + s.slice(1)).join('');
-  return (mdiIcons as Record<string, string>)[camel] ?? '';
-}
-
-function createMarkerIcon(f: LocationFeature): L.DivIcon {
-  const color = f.properties.type?.color || '#9E9E9E';
+/** The canvas drawing style for a feature's marker under the current props. */
+function markerStyle(f: LocationFeature): LocationMarkerStyle {
   const visited = isVisited(f);
-  const size = props.markerSize;
-  const opacity = visited ? props.visitedOpacity : props.unvisitedOpacity;
-  const iconPath = getIconPath(f.properties.type?.icon);
-  const iconSvg = iconPath
-    ? `<svg viewBox="0 0 24 24" style="width:60%;height:60%;"><path d="${iconPath}" fill="#fff"/></svg>`
-    : '';
-  const borderRadius = visited ? '2px' : '50%';
-
-  return L.divIcon({
-    className: '',
-    html: `<div style="width:${size}px;height:${size}px;background:${color};opacity:${opacity};border-radius:${borderRadius};border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,0.3);box-sizing:border-box;display:flex;align-items:center;justify-content:center;">${iconSvg}</div>`,
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-    popupAnchor: [0, -size / 2],
-  });
+  return {
+    color: f.properties.type?.color || '#9E9E9E',
+    visited,
+    size: props.markerSize,
+    opacity: visited ? props.visitedOpacity : props.unvisitedOpacity,
+    iconPath: getIconPath(f.properties.type?.icon),
+  };
 }
 
 function buildPopup(f: LocationFeature): string {
@@ -106,36 +94,156 @@ function buildPopup(f: LocationFeature): string {
   return html;
 }
 
+/**
+ * A map marker, drawn either by the WebGL layer (`webglMarkerLayer`) or,
+ * where WebGL is unavailable, on a 2D canvas (`canvasLocationMarker`).
+ * Both share the API used here: `getLatLng`, `setLatLng`, `markerStyle`,
+ * `setMarkerStyle` and the `click` event.
+ */
+type LocationMarker = WebGLLocationMarker | LocationCanvasMarker;
+
+/** A marker on the map together with the feature it currently shows. */
+interface MarkerEntry {
+  marker: LocationMarker;
+  feature: LocationFeature;
+  styleKey: string;
+}
+
+/** Markers currently on the map, keyed by feature id (see {@link featureKey}). */
+const markerEntries = new Map<string, MarkerEntry>();
+
+/**
+ * Draws all markers on the GPU in one draw call (see `webglMarkerLayer`).
+ * Null when WebGL is unavailable; markers then use the 2D fallback below.
+ */
+let webglLayer: WebGLMarkerLayer | null = null;
+
+/**
+ * 2D fallback: all markers are drawn into this one canvas (see
+ * `canvasLocationMarker`). The padding keeps already-drawn markers visible
+ * while panning, until the canvas is redrawn when the move ends.
+ */
+let markerRenderer: L.Canvas | null = null;
+let markersLayer: L.LayerGroup | null = null;
+
+/** One popup, reused for whichever marker was clicked last. */
+let popup: L.Popup | null = null;
+
+function featureKey(f: LocationFeature, index: number): string {
+  return f.id ?? `index:${index}`;
+}
+
+/**
+ * Open the shared popup on a marker. Its HTML is built only now, from the
+ * entry's *current* feature, instead of for every marker on every render.
+ */
+function openPopupFor(entry: MarkerEntry) {
+  if (!map || !popup) return;
+  // Anchor the popup at the marker's top edge (the popup's own default
+  // offset is 7px down), as the HTML markers' popupAnchor used to.
+  popup.options.offset = L.point(0, 7 - props.markerSize / 2);
+  popup.setLatLng(entry.marker.getLatLng()).setContent(buildPopup(entry.feature)).openOn(map);
+
+  const el = popup.getElement();
+  el?.querySelector('.popup-edit')?.addEventListener('click', () => {
+    emit('edit', entry.feature);
+    map?.closePopup(popup!);
+  });
+  el?.querySelector('.popup-add-year')?.addEventListener('click', () => {
+    emit('add-year', entry.feature);
+    map?.closePopup(popup!);
+  });
+}
+
+function createMarkerEntry(f: LocationFeature, lat: number, lng: number, style: LocationMarkerStyle): MarkerEntry {
+  const marker = webglLayer
+    ? new WebGLLocationMarker([lat, lng], style)
+    : new LocationCanvasMarker([lat, lng], style, { renderer: markerRenderer! });
+  const entry: MarkerEntry = { marker, feature: f, styleKey: markerAppearanceKey(style) };
+  marker.on('click', () => openPopupFor(entry));
+  return entry;
+}
+
+function addMarker(marker: LocationMarker) {
+  if (marker instanceof WebGLLocationMarker) webglLayer?.addMarker(marker);
+  else markersLayer?.addLayer(marker);
+}
+
+function removeMarker(marker: LocationMarker) {
+  if (marker instanceof WebGLLocationMarker) webglLayer?.removeMarker(marker);
+  else markersLayer?.removeLayer(marker);
+}
+
+/**
+ * Bring the markers on the map in line with `props.features`.
+ *
+ * This reconciles instead of rebuilding: markers are reused by feature id,
+ * only features that appeared or disappeared add or remove a marker, and an
+ * existing marker is only moved or restyled when that actually changed.
+ * Either renderer batches all resulting redraws into one per frame.
+ */
 function renderMarkers() {
-  if (!map || !markersLayer) return;
-  markersLayer.clearLayers();
+  if (!map) return;
 
-  for (const f of props.features) {
+  const seen = new Set<string>();
+  props.features.forEach((f, index) => {
     const [lng, lat] = f.geometry.coordinates;
-    if (lat === 0 && lng === 0) continue;
+    if (lat === 0 && lng === 0) return;
 
-    const marker = L.marker([lat, lng], { icon: createMarkerIcon(f) });
-    marker.bindPopup(buildPopup(f), { maxWidth: 280 });
-    marker.on('popupopen', () => {
-      const popup = marker.getPopup();
-      if (!popup) return;
-      const el = popup.getElement();
-      if (!el) return;
-      el.querySelector('.popup-edit')?.addEventListener('click', () => {
-        emit('edit', f);
-        marker.closePopup();
-      });
-      el.querySelector('.popup-add-year')?.addEventListener('click', () => {
-        emit('add-year', f);
-        marker.closePopup();
-      });
-    });
-    markersLayer.addLayer(marker);
+    const key = featureKey(f, index);
+    seen.add(key);
+    const style = markerStyle(f);
+    const styleKey = markerAppearanceKey(style);
+    const entry = markerEntries.get(key);
+
+    if (!entry) {
+      const created = createMarkerEntry(f, lat, lng, style);
+      markerEntries.set(key, created);
+      addMarker(created.marker);
+      return;
+    }
+
+    if (entry.feature !== f) {
+      const position = entry.marker.getLatLng();
+      if (position.lat !== lat || position.lng !== lng) entry.marker.setLatLng([lat, lng]);
+      entry.feature = f;
+    }
+    if (entry.styleKey !== styleKey) {
+      entry.marker.setMarkerStyle(style);
+      entry.styleKey = styleKey;
+    }
+  });
+
+  for (const [key, entry] of markerEntries) {
+    if (!seen.has(key)) {
+      removeMarker(entry.marker);
+      markerEntries.delete(key);
+    }
   }
 
   emitVisibleLocations();
 }
 
+/** The current markers, in no particular order. For tests and debugging. */
+function getMarkerLayers(): LocationMarker[] {
+  return [...markerEntries.values()].map((entry) => entry.marker);
+}
+
+/** The list last sent with 'bounds-change', to skip emitting identical lists. */
+let lastVisible: LocationFeature[] | null = null;
+
+function sameFeatures(a: LocationFeature[], b: LocationFeature[]): boolean {
+  return a.length === b.length && a.every((f, i) => f === b[i]);
+}
+
+/**
+ * Emit the features inside the current map bounds.
+ *
+ * This runs after every pan, zoom and marker render, and during startup
+ * several times in a row. Each emitted array makes the map page re-sort and
+ * re-render its sidebar list, so nothing is emitted when the visible
+ * features are the same (same objects, same order) as last time.
+ */
 function emitVisibleLocations() {
   if (!map) return;
   const bounds = map.getBounds();
@@ -143,6 +251,8 @@ function emitVisibleLocations() {
     const [lng, lat] = f.geometry.coordinates;
     return bounds.contains([lat, lng]);
   });
+  if (lastVisible && sameFeatures(lastVisible, visible)) return;
+  lastVisible = visible;
   emit('bounds-change', visible);
 }
 
@@ -160,17 +270,30 @@ function syncTileLayer() {
   tileLayer = L.tileLayer(tileDefinition.value.url, tileDefinition.value.options).addTo(map);
 }
 
-defineExpose({ panTo });
+/** Which renderer draws the markers. For tests and debugging. */
+function getMarkerRenderer(): 'webgl' | 'canvas' {
+  return webglLayer ? 'webgl' : 'canvas';
+}
+
+defineExpose({ panTo, getMarkerLayers, getMarkerRenderer });
 
 onMounted(() => {
   if (!mapEl.value) return;
   map = L.map(mapEl.value, { zoomControl: false }).setView([props.initialLat, props.initialLng], props.initialZoom);
   L.control.zoom({ position: 'topright' }).addTo(map);
   syncTileLayer();
-  markersLayer = L.layerGroup().addTo(map);
+  popup = L.popup({ maxWidth: 280 });
+  webglLayer = WebGLMarkerLayer.create({ padding: 0.5 });
+  if (webglLayer) {
+    webglLayer.addTo(map);
+  } else {
+    markerRenderer = L.canvas({ padding: 0.5 });
+    markersLayer = L.layerGroup().addTo(map);
+  }
 
+  // 'moveend' also fires after every zoom, so a separate 'zoomend' listener
+  // would only recompute the visible locations twice.
   map.on('moveend', emitVisibleLocations);
-  map.on('zoomend', emitVisibleLocations);
 
   renderMarkers();
 
@@ -185,8 +308,19 @@ onUnmounted(() => {
   window.removeEventListener('resize', invalidateMapSize);
   resizeObserver?.disconnect();
   resizeObserver = null;
+  // Remove the markers while their canvas renderer still exists: removing
+  // them afterwards (as map.remove() would) schedules a redraw of the
+  // already destroyed canvas, which then throws on the next frame.
+  markersLayer?.clearLayers();
+  webglLayer?.clearMarkers();
   map?.remove();
   map = null;
+  markersLayer = null;
+  webglLayer = null;
+  markerRenderer = null;
+  popup = null;
+  markerEntries.clear();
+  lastVisible = null;
 });
 
 let initialViewApplied = false;
@@ -202,11 +336,19 @@ watch(
   }
 );
 
+// Shallow on purpose: both callers replace the features array (a new
+// computed result or a reassigned ref) whenever any feature changes, so a
+// `deep` watcher only added a traversal of every feature's properties on
+// each change.
+watch(() => props.features, () => renderMarkers());
+
 watch(
-  () => [props.features, props.markerSize, props.visitedOpacity, props.unvisitedOpacity],
+  () => [props.markerSize, props.visitedOpacity, props.unvisitedOpacity],
   () => renderMarkers(),
-  { deep: true }
 );
+
+// Icon paths load lazily (see useIconPath); refresh markers when they arrive.
+watch(iconPathsVersion, () => renderMarkers());
 
 watch(
   () => tileDefinition.value.id,

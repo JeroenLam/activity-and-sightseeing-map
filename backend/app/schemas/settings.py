@@ -29,4 +29,3 @@ class SettingsUpdate(BaseModel):
     )
     show_ratings: bool | None = None
     show_comments: bool | None = None
-    base_sync_version: int | None = None
