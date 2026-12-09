@@ -48,6 +48,37 @@ def configure_sqlite_connection(dbapi_connection: Any, _record: Any) -> None:
 if engine.dialect.name == "sqlite":
     event.listen(engine.sync_engine, "connect", configure_sqlite_connection)
 
+#: Schema left behind by the removed offline sync feature (#26). Mirrors
+#: Alembic 20261209_01, for databases that are only ever upgraded through
+#: :func:`ensure_schema_compatibility` (e.g. local runs without Alembic).
+LEGACY_SYNC_TABLES = ("sync_events", "sync_conflicts")
+LEGACY_SYNC_COLUMN = "sync_version"
+LEGACY_SYNC_COLUMN_TABLES = ("users", "locations", "location_types")
+
+
+def drop_legacy_sync_schema(connection: Connection) -> None:
+    """Drop the offline sync tables and ``sync_version`` columns, if present.
+
+    The app is online-only, so nothing reads or writes them. Dropping a
+    table also drops its indexes. ``ALTER TABLE ... DROP COLUMN`` needs
+    SQLite 3.35+; ``sync_version`` is not indexed or constrained, so SQLite
+    can drop it in place. Safe to run repeatedly.
+    """
+    inspector = inspect(connection)
+    tables = set(inspector.get_table_names())
+    for table in LEGACY_SYNC_TABLES:
+        if table in tables:
+            connection.execute(text(f"DROP TABLE {table}"))
+    for table in LEGACY_SYNC_COLUMN_TABLES:
+        if table not in tables:
+            continue
+        columns = {column["name"] for column in inspector.get_columns(table)}
+        if LEGACY_SYNC_COLUMN in columns:
+            connection.execute(
+                text(f"ALTER TABLE {table} DROP COLUMN {LEGACY_SYNC_COLUMN}")
+            )
+
+
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
@@ -65,25 +96,11 @@ def ensure_schema_compatibility(connection: Connection) -> None:
                 "ADD COLUMN map_tile_set VARCHAR(40) NOT NULL DEFAULT 'auto'"
             )
         )
-    if "sync_version" not in user_columns:
-        connection.execute(
-            text(
-                "ALTER TABLE users "
-                "ADD COLUMN sync_version INTEGER NOT NULL DEFAULT 1"
-            )
-        )
 
     if "locations" in inspector.get_table_names():
         location_columns = {
             column["name"] for column in inspector.get_columns("locations")
         }
-        if "sync_version" not in location_columns:
-            connection.execute(
-                text(
-                    "ALTER TABLE locations "
-                    "ADD COLUMN sync_version INTEGER NOT NULL DEFAULT 1"
-                )
-            )
         if "deleted_at" not in location_columns:
             connection.execute(
                 text("ALTER TABLE locations " "ADD COLUMN deleted_at DATETIME NULL")
@@ -93,19 +110,14 @@ def ensure_schema_compatibility(connection: Connection) -> None:
         type_columns = {
             column["name"] for column in inspector.get_columns("location_types")
         }
-        if "sync_version" not in type_columns:
-            connection.execute(
-                text(
-                    "ALTER TABLE location_types "
-                    "ADD COLUMN sync_version INTEGER NOT NULL DEFAULT 1"
-                )
-            )
         if "deleted_at" not in type_columns:
             connection.execute(
                 text(
                     "ALTER TABLE location_types " "ADD COLUMN deleted_at DATETIME NULL"
                 )
             )
+
+    drop_legacy_sync_schema(connection)
 
     existing_tables = set(inspector.get_table_names())
     for index_name, table, column in CHILD_TABLE_INDEXES:

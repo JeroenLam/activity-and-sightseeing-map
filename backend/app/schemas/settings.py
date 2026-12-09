@@ -11,7 +11,6 @@ class SettingsResponse(BaseModel):
     location_filter: str = "show-all"
     show_ratings: bool = True
     show_comments: bool = True
-    sync_version: int = 1
 
 
 class SettingsUpdate(BaseModel):

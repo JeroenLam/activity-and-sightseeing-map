@@ -30,7 +30,13 @@ export interface MarkerDrawParams {
     /** `count` x [centerX, centerY, u0, v0], see `buildInstanceData`. */
     instances: Float32Array;
     count: number;
-    /** Drawing buffer size in device pixels. */
+    /**
+     * Canvas size (`canvas.width` / `canvas.height`) that the marker centers
+     * in `instances` and `cellSize` are measured against. The browser may
+     * give the canvas a smaller drawing buffer than that (see
+     * {@link MarkerGLRenderer.drawingBufferSize}); drawing then still lands
+     * in the right place, at the lower resolution.
+     */
     width: number;
     height: number;
     /** Atlas cell edge in device pixels (= texels). */
@@ -42,6 +48,18 @@ export interface MarkerDrawParams {
 export interface MarkerGLRenderer {
     /** The largest texture side the GPU accepts, bounding the atlas size. */
     readonly maxTextureSize: number;
+    /**
+     * The largest canvas (drawing buffer) width and height the GPU can render
+     * to: the smaller of `MAX_VIEWPORT_DIMS` and `MAX_RENDERBUFFER_SIZE`.
+     */
+    readonly maxCanvasSize: readonly [number, number];
+    /**
+     * The drawing buffer size the browser actually allocated. It can be
+     * smaller than the canvas' `width`/`height` when those exceed what the
+     * browser allows (browsers also cap the total pixel count), in which case
+     * the buffer is stretched over the canvas.
+     */
+    drawingBufferSize(): [number, number];
     /** Upload a new atlas (a rasterized 2D canvas). */
     setAtlas(atlas: HTMLCanvasElement): void;
     /** Clear the canvas and draw the markers. */
@@ -206,6 +224,12 @@ export function createMarkerGLRenderer(canvas: HTMLCanvasElement): MarkerGLRende
     let res = createResources(gl);
     if (!res) return null;
     const maxTextureSize = Math.min(Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048, 8192);
+    const viewportDims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as ArrayLike<number> | null;
+    const renderbufferSize = Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) || 4096;
+    const maxCanvasSize: [number, number] = [
+        Math.min(Number(viewportDims?.[0]) || 4096, renderbufferSize),
+        Math.min(Number(viewportDims?.[1]) || 4096, renderbufferSize),
+    ];
     let atlas: HTMLCanvasElement | null = null;
     let instanceCapacity = 0;
 
@@ -218,6 +242,8 @@ export function createMarkerGLRenderer(canvas: HTMLCanvasElement): MarkerGLRende
 
     return {
         maxTextureSize,
+        maxCanvasSize,
+        drawingBufferSize: () => [gl.drawingBufferWidth, gl.drawingBufferHeight],
         setAtlas(canvasAtlas) {
             atlas = canvasAtlas;
             if (!gl.isContextLost()) uploadAtlas();
@@ -225,7 +251,13 @@ export function createMarkerGLRenderer(canvas: HTMLCanvasElement): MarkerGLRende
         draw(params) {
             if (!res || gl.isContextLost()) return;
             const r = res;
-            gl.viewport(0, 0, params.width, params.height);
+            // Always cover the whole drawing buffer. Using the canvas size here
+            // would, whenever the browser allocated a smaller buffer, map the
+            // markers onto a viewport larger than the buffer: they ended up
+            // shifted towards the top of the map and scaled down, and moved
+            // relative to the map on every redraw (pan or zoom). Positions are
+            // in canvas pixels (u_canvasSize), so they stay correct either way.
+            gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
             gl.clearColor(0, 0, 0, 0);
             gl.clear(gl.COLOR_BUFFER_BIT);
             if (!params.count || !atlas) return;
