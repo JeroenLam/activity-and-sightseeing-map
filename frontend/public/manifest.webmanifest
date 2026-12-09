@@ -1,7 +1,7 @@
 {
     "name": "Activiteiten & Bezienswaardigheden",
     "short_name": "Activiteiten",
-    "description": "Track activities and sightseeing spots with offline sync support.",
+    "description": "Track activities and sightseeing spots on a map.",
     "start_url": "/",
     "display": "standalone",
     "background_color": "#f8fafc",

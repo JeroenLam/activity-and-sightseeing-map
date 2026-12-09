@@ -3,6 +3,7 @@ import { createPinia } from 'pinia';
 import App from './App.vue';
 import router from './router';
 import { i18n } from './i18n';
+import { cleanupLegacyOfflineMode } from './lib/legacyOfflineCleanup';
 import './assets/main.css';
 
 // Some mobile browsers can emit click targets that are Nodes without Element.closest.
@@ -20,10 +21,8 @@ app.use(createPinia());
 app.use(router);
 app.use(i18n);
 
-if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-        void navigator.serviceWorker.register('/sw.js');
-    });
-}
+// The app no longer works offline: remove the service worker and cached
+// data that older versions left behind so they cannot serve stale content.
+void cleanupLegacyOfflineMode();
 
 app.mount('#app');
