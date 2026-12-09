@@ -13,6 +13,7 @@
     </div>
     <AppHeader v-if="authStore.isAuthenticated" />
     <router-view />
+    <MobileTabBar v-if="authStore.isAuthenticated && uiMode.isMobile" />
   </div>
 </template>
 
@@ -20,14 +21,17 @@
 import { onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AppHeader from './components/layout/AppHeader.vue';
+import MobileTabBar from './components/layout/MobileTabBar.vue';
 import { useAuthStore } from './stores/auth';
 import { useThemeStore } from './stores/theme';
+import { useUiModeStore } from './stores/uiMode';
 import { useOfflineSyncStore } from './stores/offlineSync';
 import { classifyError, type ApiConnectionError } from './lib/api';
 
 const { t } = useI18n();
 const authStore = useAuthStore();
 const themeStore = useThemeStore();
+const uiMode = useUiModeStore();
 const syncStore = useOfflineSyncStore();
 const connectionError = ref<ApiConnectionError | null>(null);
 

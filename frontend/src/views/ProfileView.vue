@@ -163,6 +163,8 @@ import { MAP_TILE_OPTIONS, getMapTileDefinition } from '@/lib/mapTiles';
 import { UI_MODE_PREFERENCES, type UiModePreference } from '@/lib/deviceDetection';
 import { useUiMode } from '@/composables/useUiMode';
 import L from 'leaflet';
+// Needed when the profile page is opened directly (otherwise only MapContainer loads it).
+import 'leaflet/dist/leaflet.css';
 
 const { t } = useI18n();
 const auth = useAuthStore();
@@ -439,4 +441,8 @@ async function onSubmit() {
 [data-ui="mobile"] .share-link-row { flex-direction: column; align-items: stretch; }
 [data-ui="mobile"] .map-picker { height: 200px; }
 [data-ui="mobile"] .map-coords { flex-wrap: wrap; }
+/* Checkbox settings stay on one row with a touch-sized box. */
+[data-ui="mobile"] .setting-row:has(> input[type="checkbox"]) { flex-direction: row; align-items: center; min-height: 44px; }
+[data-ui="mobile"] .setting-row input[type="checkbox"] { width: 22px; height: 22px; }
+[data-ui="mobile"] .danger-row .btn { width: 100%; }
 </style>

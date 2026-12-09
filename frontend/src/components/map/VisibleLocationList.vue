@@ -128,6 +128,12 @@ onUnmounted(() => {
   background: var(--color-bg);
 }
 
+/* Mobile interface: rows are touch-sized (MapView passes a 44px rowHeight). */
+[data-ui="mobile"] .visible-list-rows li {
+  font-size: 0.95rem;
+  gap: 0.6rem;
+}
+
 .vis-name {
   overflow: hidden;
   white-space: nowrap;

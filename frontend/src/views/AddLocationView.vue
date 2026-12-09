@@ -24,7 +24,6 @@ onMounted(() => {
   padding: 1.5rem;
 }
 
-@media (max-width: 768px) {
-  .page-container { padding: 1rem; }
-}
+/* Mobile interface (see stores/uiMode.ts): <html data-ui="mobile">. */
+[data-ui="mobile"] .page-container { padding: 1rem; }
 </style>
