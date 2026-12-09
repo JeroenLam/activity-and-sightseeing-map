@@ -8,15 +8,13 @@ import type { LocationFeature } from '@/types';
  * immutably (a new collection object and features array per change), so
  * features are plain objects rather than deep reactive proxies. These tests
  * pin that contract: every mutation must publish a new array (triggering
- * watchers), must not modify the previous array, and must be persisted.
+ * watchers) and must not modify the previous array.
  */
 vi.mock('@/lib/api', () => ({
     default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
-    isOfflineErrorLike: (error: { code?: string }) => error?.code === 'ERR_NETWORK',
 }));
 
 import api from '@/lib/api';
-import { loadCachedLocations } from '@/lib/offlineStorage';
 import { useLocationsStore } from '@/stores/locations';
 
 function feature(id: string, name = `Place ${id}`): LocationFeature {
@@ -36,7 +34,6 @@ function feature(id: string, name = `Place ${id}`): LocationFeature {
             rating: null,
             comments: null,
             tags: [],
-            sync_version: 1,
             created_at: null,
             updated_at: null,
         },
@@ -54,7 +51,6 @@ function setup(features: LocationFeature[]) {
 
 describe('locations store immutable updates', () => {
     beforeEach(() => {
-        localStorage.clear();
         setActivePinia(createPinia());
         vi.mocked(api.get).mockReset();
         vi.mocked(api.post).mockReset();
@@ -73,7 +69,7 @@ describe('locations store immutable updates', () => {
         expect(isReactive(store.collection.features[0])).toBe(false);
     });
 
-    it('createLocation publishes a new array and persists it', async () => {
+    it('createLocation publishes a new array', async () => {
         const { store, before, changes } = setup([feature('a')]);
         vi.mocked(api.post).mockResolvedValueOnce({ data: feature('b') });
 
@@ -83,7 +79,6 @@ describe('locations store immutable updates', () => {
         expect(store.collection.features.map((f) => f.id)).toEqual(['a', 'b']);
         expect(before.map((f) => f.id)).toEqual(['a']);
         expect(changes).toHaveBeenCalledTimes(1);
-        expect(loadCachedLocations()?.features.map((f) => f.id)).toEqual(['a', 'b']);
     });
 
     it('updateLocation replaces only the updated feature', async () => {
@@ -98,7 +93,6 @@ describe('locations store immutable updates', () => {
         expect(store.collection.features[0]).toBe(untouched);
         expect(before[1].properties.name).toBe('Old');
         expect(changes).toHaveBeenCalledTimes(1);
-        expect(loadCachedLocations()?.features[1].properties.name).toBe('New');
     });
 
     it('deleteLocation publishes a new array without the feature', async () => {
@@ -111,10 +105,9 @@ describe('locations store immutable updates', () => {
         expect(store.collection.features.map((f) => f.id)).toEqual(['b']);
         expect(before).toHaveLength(2);
         expect(changes).toHaveBeenCalledTimes(1);
-        expect(loadCachedLocations()?.features.map((f) => f.id)).toEqual(['b']);
     });
 
-    it('bulkUpdateLocations publishes and persists the updated features', async () => {
+    it('bulkUpdateLocations publishes the updated features', async () => {
         const { store, changes } = setup([feature('a'), feature('b')]);
         vi.mocked(api.post).mockResolvedValueOnce({ data: [feature('b', 'Bulk')] });
 
@@ -123,7 +116,6 @@ describe('locations store immutable updates', () => {
 
         expect(store.collection.features[1].properties.name).toBe('Bulk');
         expect(changes).toHaveBeenCalledTimes(1);
-        expect(loadCachedLocations()?.features[1].properties.name).toBe('Bulk');
     });
 
     it('geocodeLocation publishes the geocoded feature', async () => {

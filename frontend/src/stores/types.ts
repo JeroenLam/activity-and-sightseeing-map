@@ -1,132 +1,57 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import api, { isOfflineErrorLike } from '@/lib/api';
-import { loadCachedTypes, saveCachedTypes } from '@/lib/offlineStorage';
-import { useOfflineSyncStore } from '@/stores/offlineSync';
+import api from '@/lib/api';
 import type { LocationType } from '@/types';
 
+/**
+ * Store for the signed-in user's location types.
+ *
+ * Every change is written straight through to the API; the in-memory list is
+ * only updated from the server's response, so a failed request rejects and
+ * leaves the list unchanged.
+ */
 export const useTypesStore = defineStore('types', () => {
-    const types = ref<LocationType[]>(loadCachedTypes() ?? []);
+    const types = ref<LocationType[]>([]);
     const loading = ref(false);
 
-    function persistTypes() {
-        saveCachedTypes(types.value);
-    }
-
-    function setTypes(nextTypes: LocationType[]) {
-        types.value = nextTypes;
-        persistTypes();
-    }
-
-    function makeId() {
-        return crypto.randomUUID ? crypto.randomUUID() : `tmp-${Math.random().toString(36).slice(2)}`;
-    }
-
+    /** Load all types from the server. */
     async function fetchTypes() {
         loading.value = true;
         try {
             const { data } = await api.get<LocationType[]>('/api/types');
             types.value = data;
-            persistTypes();
-        } catch (error) {
-            if (!isOfflineErrorLike(error)) {
-                throw error;
-            }
         } finally {
             loading.value = false;
         }
     }
 
+    /** Create a type on the server and append the saved type. */
     async function createType(payload: { name: string; color: string; icon?: string }): Promise<LocationType> {
-        const offlineSync = useOfflineSyncStore();
-        try {
-            const { data } = await api.post<LocationType>('/api/types', payload);
-            types.value.push(data);
-            persistTypes();
-            return data;
-        } catch (error) {
-            if (!isOfflineErrorLike(error)) {
-                throw error;
-            }
-            const optimistic: LocationType = {
-                id: makeId(),
-                name: payload.name,
-                color: payload.color,
-                icon: payload.icon ?? '',
-                sync_version: 1,
-            };
-            types.value.push(optimistic);
-            persistTypes();
-            offlineSync.enqueue({
-                entity_type: 'type',
-                operation: 'create',
-                entity_id: optimistic.id,
-                payload: payload as unknown as Record<string, unknown>,
-            });
-            return optimistic;
-        }
+        const { data } = await api.post<LocationType>('/api/types', payload);
+        types.value.push(data);
+        return data;
     }
 
+    /** Update a type on the server and replace the cached copy with the response. */
     async function updateType(id: string, payload: { name?: string; color?: string; icon?: string }): Promise<LocationType> {
+        const { data } = await api.put<LocationType>(`/api/types/${id}`, payload);
         const idx = types.value.findIndex((t) => t.id === id);
-        const offlineSync = useOfflineSyncStore();
-        try {
-            const { data } = await api.put<LocationType>(`/api/types/${id}`, payload);
-            if (idx !== -1) types.value[idx] = data;
-            persistTypes();
-            return data;
-        } catch (error) {
-            if (!isOfflineErrorLike(error)) {
-                throw error;
-            }
-            if (idx === -1) {
-                throw error;
-            }
-            const current = types.value[idx];
-            const optimistic = {
-                ...current,
-                ...payload,
-            };
-            types.value[idx] = optimistic;
-            persistTypes();
-            offlineSync.enqueue({
-                entity_type: 'type',
-                operation: 'update',
-                entity_id: id,
-                base_sync_version: current.sync_version ?? null,
-                payload: payload as unknown as Record<string, unknown>,
-            });
-            return optimistic;
-        }
+        if (idx !== -1) types.value[idx] = data;
+        return data;
     }
 
+    /** Delete a type on the server, then drop it from the list. */
     async function deleteType(id: string) {
-        const offlineSync = useOfflineSyncStore();
-        const current = types.value.find((t) => t.id === id);
-        try {
-            await api.delete(`/api/types/${id}`);
-        } catch (error) {
-            if (!isOfflineErrorLike(error)) {
-                throw error;
-            }
-            offlineSync.enqueue({
-                entity_type: 'type',
-                operation: 'delete',
-                entity_id: id,
-                base_sync_version: current?.sync_version ?? null,
-                payload: {},
-            });
-        }
+        await api.delete(`/api/types/${id}`);
         types.value = types.value.filter((t) => t.id !== id);
-        persistTypes();
     }
 
+    /** Delete every type, one request per type. */
     async function deleteAll() {
         for (const t of [...types.value]) {
             await api.delete(`/api/types/${t.id}`);
         }
         types.value = [];
-        persistTypes();
     }
 
     return {
@@ -137,6 +62,5 @@ export const useTypesStore = defineStore('types', () => {
         updateType,
         deleteType,
         deleteAll,
-        setTypes,
     };
 });

@@ -10,7 +10,6 @@
       <router-link to="/locations" class="nav-link">{{ t('nav.manage') }}</router-link>
       <router-link to="/types" class="nav-link">{{ t('nav.types') }}</router-link>
       <router-link to="/stats" class="nav-link">{{ t('nav.stats') }}</router-link>
-      <router-link to="/sync" class="nav-link">{{ t('nav.sync') }}</router-link>
       <router-link to="/import" class="nav-link">{{ t('nav.import') }}</router-link>
     </nav>
 
