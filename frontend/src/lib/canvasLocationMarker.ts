@@ -14,6 +14,11 @@ import L from 'leaflet';
  * The drawing reproduces the previous HTML markers: a colored circle
  * (unvisited) or rounded square (visited) with a 2px white border, a soft
  * drop shadow and the type's icon in white at 60% of the inner size.
+ *
+ * The map now draws markers with WebGL (`webglMarkerLayer`) and uses this
+ * 2D renderer only where WebGL is unavailable. {@link drawLocationMarker}
+ * remains the single definition of how a marker looks: the WebGL layer
+ * rasterizes its texture atlas with it.
  */
 
 /** Everything that determines how a location marker looks. */
@@ -35,7 +40,7 @@ const BORDER_WIDTH = 2;
 /** Corner radius of visited (square) markers, matching `border-radius: 2px`. */
 const SQUARE_RADIUS = 2;
 /** Extra pixels around the marker that the shadow can paint into. */
-const SHADOW_EXTENT = 3;
+export const MARKER_SHADOW_EXTENT = 3;
 
 const iconPathCache = new Map<string, Path2D>();
 
@@ -152,7 +157,7 @@ export class LocationCanvasMarker extends L.CircleMarker {
             ...options,
             // The radius only sizes the area Leaflet redraws for this marker,
             // so include the shadow.
-            radius: style.size / 2 + SHADOW_EXTENT,
+            radius: style.size / 2 + MARKER_SHADOW_EXTENT,
             stroke: false,
             fill: false,
             interactive: true,
@@ -164,7 +169,7 @@ export class LocationCanvasMarker extends L.CircleMarker {
     setMarkerStyle(style: LocationMarkerStyle): this {
         this.markerStyle = style;
         // setRadius() redraws; it also grows the redraw area if the size changed.
-        this.setRadius(style.size / 2 + SHADOW_EXTENT);
+        this.setRadius(style.size / 2 + MARKER_SHADOW_EXTENT);
         return this;
     }
 
