@@ -124,23 +124,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useStatisticsStore } from '@/stores/statistics';
 import AchievementBadge from '@/components/stats/AchievementBadge.vue';
 import { buildAchievements, type AchievementProgress } from '@/lib/achievements';
-import {
-  Chart as ChartJS,
-  Title,
-  Tooltip,
-  Legend,
-  BarElement,
-  CategoryScale,
-  LinearScale,
-} from 'chart.js';
-import { Bar } from 'vue-chartjs';
 
-ChartJS.register(Title, Tooltip, Legend, BarElement, CategoryScale, LinearScale);
+/**
+ * Chart.js is the bulk of this page's JavaScript. It lives in its own chunk
+ * (see StatsBarChart) so the cards and badges render without it; the
+ * download starts right away, in parallel with fetching the statistics.
+ * The chart containers have fixed heights, so nothing moves when it arrives.
+ */
+const loadBarChart = () => import('@/components/stats/StatsBarChart.vue');
+void loadBarChart();
+const Bar = defineAsyncComponent(loadBarChart);
 
 const { t } = useI18n();
 const store = useStatisticsStore();
