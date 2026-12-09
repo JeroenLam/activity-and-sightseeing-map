@@ -14,6 +14,29 @@
       </div>
     </div>
 
+    <!-- Interface (mobile / desktop) for this device -->
+    <h3>{{ t('profile.interface') }}</h3>
+    <div class="settings-card">
+      <div class="ui-mode-options" role="radiogroup" :aria-label="t('profile.interface')">
+        <label
+          v-for="option in UI_MODE_PREFERENCES"
+          :key="option"
+          class="ui-mode-option"
+          :class="{ active: uiPreference === option }"
+        >
+          <input
+            type="radio"
+            name="ui-mode"
+            :value="option"
+            :checked="uiPreference === option"
+            @change="setUiPreference(option)"
+          />
+          {{ t(UI_MODE_LABEL_KEYS[option]) }}
+        </label>
+      </div>
+      <p class="hint">{{ t('profile.interfaceHint', { mode: t(UI_MODE_LABEL_KEYS[detectedUiMode]) }) }}</p>
+    </div>
+
     <!-- Default map position -->
     <h3>{{ t('profile.defaultMapPosition') }}</h3>
     <div class="map-picker-section">
@@ -137,6 +160,8 @@ import { useLocationsStore } from '@/stores/locations';
 import { useTypesStore } from '@/stores/types';
 import { useThemeStore } from '@/stores/theme';
 import { MAP_TILE_OPTIONS, getMapTileDefinition } from '@/lib/mapTiles';
+import { UI_MODE_PREFERENCES, type UiModePreference } from '@/lib/deviceDetection';
+import { useUiMode } from '@/composables/useUiMode';
 import L from 'leaflet';
 
 const { t } = useI18n();
@@ -145,6 +170,14 @@ const settingsStore = useSettingsStore();
 const locationsStore = useLocationsStore();
 const typesStore = useTypesStore();
 const themeStore = useThemeStore();
+const { preference: uiPreference, detected: detectedUiMode, setPreference: setUiPreference } = useUiMode();
+
+/** i18n keys for the interface options ("Automatic / Mobile / Desktop"). */
+const UI_MODE_LABEL_KEYS: Record<UiModePreference, string> = {
+  auto: 'profile.interfaceAuto',
+  mobile: 'profile.interfaceMobile',
+  desktop: 'profile.interfaceDesktop',
+};
 
 // Password
 const currentPassword = ref('');
@@ -372,15 +405,38 @@ async function onSubmit() {
 
 .hint { font-size: 0.8rem; color: var(--color-text-secondary); }
 
-@media (max-width: 768px) {
-  .page-container { padding: 1rem; }
-  .profile-field { flex-direction: column; gap: 0.15rem; }
-  .profile-field label { min-width: unset; }
-  .danger-row { flex-direction: column; align-items: flex-start; }
-  .setting-row { flex-direction: column; align-items: flex-start; gap: 0.35rem; }
-  .setting-row select { max-width: 100%; }
-  .share-link-row { flex-direction: column; align-items: stretch; }
-  .map-picker { height: 200px; }
-  .map-coords { flex-wrap: wrap; }
+/* Interface preference: a segmented control with touch-sized options. */
+.ui-mode-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  overflow: hidden;
 }
+.ui-mode-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+  user-select: none;
+}
+.ui-mode-option + .ui-mode-option { border-left: 1px solid var(--color-border); }
+.ui-mode-option.active { background: var(--color-primary-light); color: var(--color-primary); font-weight: 600; }
+.ui-mode-option:focus-within { box-shadow: inset 0 0 0 2px var(--color-primary); }
+/* Visually hidden but still focusable/announced. */
+.ui-mode-option input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; pointer-events: none; }
+
+/* Mobile interface (see stores/uiMode.ts): <html data-ui="mobile">. */
+[data-ui="mobile"] .page-container { padding: 1rem; }
+[data-ui="mobile"] .profile-field { flex-direction: column; gap: 0.15rem; }
+[data-ui="mobile"] .profile-field label { min-width: unset; }
+[data-ui="mobile"] .danger-row { flex-direction: column; align-items: flex-start; }
+[data-ui="mobile"] .setting-row { flex-direction: column; align-items: flex-start; gap: 0.35rem; }
+[data-ui="mobile"] .setting-row select { max-width: 100%; }
+[data-ui="mobile"] .share-link-row { flex-direction: column; align-items: stretch; }
+[data-ui="mobile"] .map-picker { height: 200px; }
+[data-ui="mobile"] .map-coords { flex-wrap: wrap; }
 </style>
