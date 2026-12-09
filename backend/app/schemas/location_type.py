@@ -18,6 +18,5 @@ class LocationTypeResponse(BaseModel):
     name: str
     color: str
     icon: str
-    sync_version: int = 1
 
     model_config = {"from_attributes": True}

@@ -40,7 +40,6 @@ class LocationProperties(BaseModel):
     rating: int | None = Field(None, ge=1, le=5)
     comments: str | None = None
     tags: list[str] = []
-    sync_version: int = 1
     created_at: datetime | None = None
     updated_at: datetime | None = None
 

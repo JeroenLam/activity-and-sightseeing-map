@@ -31,7 +31,6 @@ async def get_settings(user_id: CurrentUserId, db: DB):
         location_filter=visibility.location_filter if visibility else "show-all",
         show_ratings=visibility.show_ratings if visibility else True,
         show_comments=visibility.show_comments if visibility else True,
-        sync_version=user.sync_version,
     )
 
 
@@ -73,8 +72,6 @@ async def update_settings(data: SettingsUpdate, user_id: CurrentUserId, db: DB):
     if data.show_comments is not None:
         visibility.show_comments = data.show_comments
 
-    user.sync_version += 1
-
     await db.commit()
 
     return SettingsResponse(
@@ -87,5 +84,4 @@ async def update_settings(data: SettingsUpdate, user_id: CurrentUserId, db: DB):
         location_filter=visibility.location_filter,
         show_ratings=visibility.show_ratings,
         show_comments=visibility.show_comments,
-        sync_version=user.sync_version,
     )

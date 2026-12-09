@@ -32,7 +32,6 @@ async def create_type(
         name=data.name,
         color=data.color,
         icon=data.icon,
-        sync_version=1,
         deleted_at=None,
     )
     db.add(location_type)
@@ -62,7 +61,6 @@ async def update_type(
     if data.icon is not None:
         location_type.icon = data.icon
 
-    location_type.sync_version += 1
     await db.commit()
     await db.refresh(location_type)
     return LocationTypeResponse.model_validate(location_type)
@@ -80,7 +78,6 @@ async def delete_type(db: AsyncSession, user_id: str, type_id: str) -> bool:
     if not location_type:
         return False
     location_type.deleted_at = datetime.now(UTC)
-    location_type.sync_version += 1
     await db.commit()
     return True
 

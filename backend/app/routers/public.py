@@ -150,7 +150,6 @@ async def get_public_locations(user_id: str, db: DB):
             rating=loc.rating if visibility.show_ratings else None,
             comments=loc.comments if visibility.show_comments else None,
             tags=[t.tag for t in loc.tags],
-            sync_version=loc.sync_version,
             created_at=loc.created_at,
             updated_at=loc.updated_at,
         )

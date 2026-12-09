@@ -47,7 +47,6 @@ def _location_to_feature(location: Location) -> LocationFeature:
             rating=location.rating,
             comments=location.comments,
             tags=[t.tag for t in location.tags],
-            sync_version=location.sync_version,
             created_at=location.created_at,
             updated_at=location.updated_at,
         ),
@@ -141,7 +140,6 @@ async def get_locations(
                     Location.rating,
                     Location.comments,
                     Location.visited_unknown_year,
-                    Location.sync_version,
                     Location.created_at,
                     Location.updated_at,
                     LocationType.id.label("type_id"),
@@ -206,7 +204,6 @@ async def get_locations(
                 rating=row.rating,
                 comments=row.comments,
                 tags=tags_by_location.get(row.id, []),
-                sync_version=row.sync_version,
                 created_at=row.created_at,
                 updated_at=row.updated_at,
             ),
@@ -249,7 +246,6 @@ async def create_location(
         rating=props.rating,
         comments=props.comments,
         visited_unknown_year=props.visited_unknown_year,
-        sync_version=1,
         deleted_at=None,
     )
     db.add(location)
@@ -338,7 +334,6 @@ async def update_location(
         location.comments = props.comments
 
     location.updated_at = datetime.now(UTC)
-    location.sync_version += 1
 
     # Update visits if provided
     if props.years_visited is not None:
@@ -393,7 +388,6 @@ async def delete_location(db: AsyncSession, user_id: str, location_id: str) -> b
     if not location:
         return False
     location.deleted_at = datetime.now(UTC)
-    location.sync_version += 1
     await db.commit()
     return True
 
@@ -450,7 +444,6 @@ async def bulk_update_locations(
             location.visited_unknown_year = False
 
         location.updated_at = datetime.now(UTC)
-        location.sync_version += 1
 
     await db.commit()
     db.expire_all()
