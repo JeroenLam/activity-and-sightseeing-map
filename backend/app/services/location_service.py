@@ -20,7 +20,6 @@ from app.schemas.location import (
     LocationUpdateProperties,
     PointGeometry,
 )
-from app.services.sync_service import SyncConflictError, record_event
 
 
 def _location_to_feature(location: Location) -> LocationFeature:
@@ -113,12 +112,12 @@ async def get_locations(
 ) -> LocationFeatureCollection:
     """Return the user's (non-deleted) locations as a GeoJSON collection.
 
-    This is the hottest read path: it backs the map, the GeoJSON/KML/GPX
-    exports and the offline-sync bootstrap. It therefore reads plain rows
-    instead of ORM objects. Building thousands of ``Location``,
-    ``LocationVisit`` and ``LocationTag`` instances (with identity-map and
-    relationship bookkeeping) dominated the response time, while the three
-    flat queries below return the same data several times faster.
+    This is the hottest read path: it backs the map and the GeoJSON/KML/GPX
+    exports. It therefore reads plain rows instead of ORM objects. Building
+    thousands of ``Location``, ``LocationVisit`` and ``LocationTag``
+    instances (with identity-map and relationship bookkeeping) dominated the
+    response time, while the three flat queries below return the same data
+    several times faster.
 
     Visits and tags are fetched with a join on ``locations.user_id`` rather
     than a huge ``IN (...)`` list, so each is a single indexed query.
@@ -267,16 +266,6 @@ async def create_location(
     query = (await _get_location_query(db, user_id)).where(Location.id == location.id)
     result = await db.execute(query)
     location = result.scalar_one()
-    await record_event(
-        db,
-        user_id=user_id,
-        entity_type="location",
-        entity_id=location.id,
-        operation="create",
-        entity_version=location.sync_version,
-        changed_fields=["geometry", "properties"],
-        payload=_location_to_feature(location).model_dump(mode="json"),
-    )
     await db.commit()
     return _location_to_feature(location)
 
@@ -323,16 +312,6 @@ async def update_location(
 
     # Update properties
     props = data.properties
-    if (
-        props.base_sync_version is not None
-        and props.base_sync_version != location.sync_version
-    ):
-        raise SyncConflictError(
-            entity_type="location",
-            entity_id=location.id,
-            client_version=props.base_sync_version,
-            server_version=location.sync_version,
-        )
     # Required (non-nullable) columns: ``None`` means "leave unchanged".
     if props.name is not None:
         location.name = props.name
@@ -357,29 +336,6 @@ async def update_location(
         location.rating = props.rating
     if "comments" in provided:
         location.comments = props.comments
-
-    changed_fields = []
-    if data.geometry is not None:
-        changed_fields.append("geometry")
-    changed_fields.extend(
-        [
-            field
-            for field, value in {
-                "name": props.name is not None,
-                "type_id": "type_id" in provided,
-                "city": props.city is not None,
-                "country": props.country is not None,
-                "address": "address" in provided,
-                "link": "link" in provided,
-                "rating": "rating" in provided,
-                "comments": "comments" in provided,
-                "visited_unknown_year": props.visited_unknown_year is not None,
-                "years_visited": props.years_visited is not None,
-                "tags": props.tags is not None,
-            }.items()
-            if value
-        ]
-    )
 
     location.updated_at = datetime.now(UTC)
     location.sync_version += 1
@@ -425,16 +381,6 @@ async def update_location(
     result2 = await db.execute(query2)
     location = result2.scalar_one()
 
-    await record_event(
-        db,
-        user_id=user_id,
-        entity_type="location",
-        entity_id=location.id,
-        operation="update",
-        entity_version=location.sync_version,
-        changed_fields=changed_fields,
-        payload=_location_to_feature(location).model_dump(mode="json"),
-    )
     await db.commit()
     return _location_to_feature(location)
 
@@ -448,16 +394,6 @@ async def delete_location(db: AsyncSession, user_id: str, location_id: str) -> b
         return False
     location.deleted_at = datetime.now(UTC)
     location.sync_version += 1
-    await record_event(
-        db,
-        user_id=user_id,
-        entity_type="location",
-        entity_id=location.id,
-        operation="delete",
-        entity_version=location.sync_version,
-        changed_fields=["deleted"],
-        payload={"id": location.id, "deleted": True},
-    )
     await db.commit()
     return True
 
@@ -497,16 +433,6 @@ async def bulk_update_locations(
         return []
 
     for location in locations:
-        if (
-            getattr(properties, "base_sync_version", None) is not None
-            and properties.base_sync_version != location.sync_version
-        ):
-            raise SyncConflictError(
-                entity_type="location",
-                entity_id=location.id,
-                client_version=properties.base_sync_version,
-                server_version=location.sync_version,
-            )
         if properties.type_id is not None:
             location.type_id = properties.type_id
         if properties.rating is not None:
@@ -525,25 +451,6 @@ async def bulk_update_locations(
 
         location.updated_at = datetime.now(UTC)
         location.sync_version += 1
-
-        await record_event(
-            db,
-            user_id=user_id,
-            entity_type="location",
-            entity_id=location.id,
-            operation="update",
-            entity_version=location.sync_version,
-            changed_fields=[
-                field
-                for field, value in {
-                    "type_id": properties.type_id is not None,
-                    "rating": properties.rating is not None,
-                    "year_to_add": properties.year_to_add is not None,
-                }.items()
-                if value
-            ],
-            payload=_location_to_feature(location).model_dump(mode="json"),
-        )
 
     await db.commit()
     db.expire_all()

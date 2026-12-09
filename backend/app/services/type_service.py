@@ -11,7 +11,6 @@ from app.schemas.location_type import (
     LocationTypeResponse,
     LocationTypeUpdate,
 )
-from app.services.sync_service import SyncConflictError, record_event
 
 
 async def get_types(db: AsyncSession, user_id: str) -> list[LocationTypeResponse]:
@@ -37,18 +36,6 @@ async def create_type(
         deleted_at=None,
     )
     db.add(location_type)
-    await record_event(
-        db,
-        user_id=user_id,
-        entity_type="type",
-        entity_id=location_type.id,
-        operation="create",
-        entity_version=location_type.sync_version,
-        changed_fields=["name", "color", "icon"],
-        payload=LocationTypeResponse.model_validate(location_type).model_dump(
-            mode="json"
-        ),
-    )
     await db.commit()
     await db.refresh(location_type)
     return LocationTypeResponse.model_validate(location_type)
@@ -68,17 +55,6 @@ async def update_type(
     if not location_type:
         return None
 
-    if (
-        data.base_sync_version is not None
-        and data.base_sync_version != location_type.sync_version
-    ):
-        raise SyncConflictError(
-            entity_type="type",
-            entity_id=location_type.id,
-            client_version=data.base_sync_version,
-            server_version=location_type.sync_version,
-        )
-
     if data.name is not None:
         location_type.name = data.name
     if data.color is not None:
@@ -87,26 +63,6 @@ async def update_type(
         location_type.icon = data.icon
 
     location_type.sync_version += 1
-    await record_event(
-        db,
-        user_id=user_id,
-        entity_type="type",
-        entity_id=location_type.id,
-        operation="update",
-        entity_version=location_type.sync_version,
-        changed_fields=[
-            field
-            for field, value in {
-                "name": data.name is not None,
-                "color": data.color is not None,
-                "icon": data.icon is not None,
-            }.items()
-            if value
-        ],
-        payload=LocationTypeResponse.model_validate(location_type).model_dump(
-            mode="json"
-        ),
-    )
     await db.commit()
     await db.refresh(location_type)
     return LocationTypeResponse.model_validate(location_type)
@@ -125,16 +81,6 @@ async def delete_type(db: AsyncSession, user_id: str, type_id: str) -> bool:
         return False
     location_type.deleted_at = datetime.now(UTC)
     location_type.sync_version += 1
-    await record_event(
-        db,
-        user_id=user_id,
-        entity_type="type",
-        entity_id=location_type.id,
-        operation="delete",
-        entity_version=location_type.sync_version,
-        changed_fields=["deleted"],
-        payload={"id": location_type.id, "deleted": True},
-    )
     await db.commit()
     return True
 

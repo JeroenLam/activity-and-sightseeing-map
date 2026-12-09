@@ -14,7 +14,7 @@ from app.routers import (
     public,
 )
 from app.routers import settings as settings_router
-from app.routers import statistics, sync, types
+from app.routers import statistics, types
 
 
 @asynccontextmanager
@@ -42,9 +42,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Compress responses. The GeoJSON location list (also used by export and
-# sync bootstrap) is the largest payload and compresses roughly 10x, which
-# matters most on mobile connections. Small responses are left uncompressed
+# Compress responses. The GeoJSON location list (also used by export) is the
+# largest payload and compresses roughly 10x, which matters most on mobile
+# connections. Small responses are left uncompressed
 # because the overhead outweighs the gain.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
@@ -56,7 +56,6 @@ app.include_router(settings_router.router)
 app.include_router(geocoding.router)
 app.include_router(public.router)
 app.include_router(statistics.router)
-app.include_router(sync.router)
 
 
 @app.get("/api/health")

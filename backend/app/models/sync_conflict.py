@@ -7,6 +7,13 @@ from app.models.user import Base
 
 
 class SyncConflict(Base):
+    """Legacy conflict table of the removed offline sync feature (#26).
+
+    Nothing reads or writes this table any more. The model is kept only so the
+    SQLAlchemy metadata keeps matching the schema created by the Alembic
+    migration ``20260711_01``; dropping the table needs its own migration.
+    """
+
     __tablename__ = "sync_conflicts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
