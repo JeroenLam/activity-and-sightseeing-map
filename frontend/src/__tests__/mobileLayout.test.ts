@@ -70,12 +70,15 @@ vi.mock('leaflet', async (importOriginal) => {
     const fakeMap = {
         setView() { return fakeMap; },
         on() { return fakeMap; },
+        addLayer() { return fakeMap; },
         removeLayer() { return fakeMap; },
         getCenter: () => ({ lat: 52, lng: 5 }),
         getZoom: () => 7,
     };
     const tileLayer = () => ({ addTo: () => ({}) });
-    return { default: { ...actual, map: () => fakeMap, tileLayer } };
+    // Map styles are added as a group of tile layers (see lib/mapTiles).
+    const layerGroup = () => ({ addTo: () => ({}) });
+    return { default: { ...actual, map: () => fakeMap, tileLayer, layerGroup } };
 });
 
 import AppHeader from '@/components/layout/AppHeader.vue';

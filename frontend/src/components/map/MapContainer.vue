@@ -3,22 +3,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
+import { ref, onMounted, onUnmounted, watch } from 'vue';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { LocationFeature } from '@/types';
 import { getIconPath, iconPathsVersion } from '@/composables/useIconPath';
 import { useI18n } from 'vue-i18n';
-import { useThemeStore } from '@/stores/theme';
-import { useSettingsStore } from '@/stores/settings';
-import { getMapTileDefinition } from '@/lib/mapTiles';
+import { useMapTileLayer } from '@/composables/useMapTileLayer';
 import { LocationCanvasMarker, type LocationMarkerStyle } from '@/lib/canvasLocationMarker';
 import { markerAppearanceKey } from '@/lib/markerAtlas';
 import { WebGLLocationMarker, WebGLMarkerLayer } from '@/lib/webglMarkerLayer';
 
 const { t } = useI18n();
-const themeStore = useThemeStore();
-const settingsStore = useSettingsStore();
 
 const props = withDefaults(defineProps<{
   features: LocationFeature[];
@@ -42,9 +38,9 @@ const emit = defineEmits<{
 
 const mapEl = ref<HTMLDivElement>();
 let map: L.Map | null = null;
-let tileLayer: L.TileLayer | null = null;
 let resizeObserver: ResizeObserver | null = null;
-const tileDefinition = computed(() => getMapTileDefinition(settingsStore.settings.map_tile_set, themeStore.dark));
+/** The background map style (see useMapTileLayer). */
+const tileLayer = useMapTileLayer(() => map);
 
 function invalidateMapSize() {
   if (!map) return;
@@ -262,13 +258,6 @@ function panTo(f: LocationFeature) {
   map.setView([lat, lng], 14);
 }
 
-function syncTileLayer() {
-  if (!map) return;
-  if (tileLayer) {
-    map.removeLayer(tileLayer);
-  }
-  tileLayer = L.tileLayer(tileDefinition.value.url, tileDefinition.value.options).addTo(map);
-}
 
 /** Which renderer draws the markers. For tests and debugging. */
 function getMarkerRenderer(): 'webgl' | 'canvas' {
@@ -281,7 +270,7 @@ onMounted(() => {
   if (!mapEl.value) return;
   map = L.map(mapEl.value, { zoomControl: false }).setView([props.initialLat, props.initialLng], props.initialZoom);
   L.control.zoom({ position: 'topright' }).addTo(map);
-  syncTileLayer();
+  tileLayer.attach();
   popup = L.popup({ maxWidth: 280 });
   webglLayer = WebGLMarkerLayer.create({ padding: 0.5 });
   if (webglLayer) {
@@ -314,6 +303,7 @@ onUnmounted(() => {
   markersLayer?.clearLayers();
   webglLayer?.clearMarkers();
   map?.remove();
+  tileLayer.detach();
   map = null;
   markersLayer = null;
   webglLayer = null;
@@ -350,10 +340,6 @@ watch(
 // Icon paths load lazily (see useIconPath); refresh markers when they arrive.
 watch(iconPathsVersion, () => renderMarkers());
 
-watch(
-  () => tileDefinition.value.id,
-  () => syncTileLayer(),
-);
 </script>
 
 <style scoped>

@@ -97,12 +97,19 @@ export interface BulkLocationUpdateRequest {
     properties: BulkLocationUpdateProperties;
 }
 
+/** Background map style; see `lib/mapTiles` for what each one looks like. */
 export type MapTileSet =
     | 'auto'
+    | 'simple'
+    | 'simple-light'
+    | 'simple-dark'
     | 'openstreetmap'
     | 'carto-light'
     | 'carto-dark'
+    | 'carto-voyager'
+    | 'terrain'
     | 'esri-world-imagery'
+    | 'esri-hybrid'
     | 'opentopomap';
 
 export interface UserSettings {
